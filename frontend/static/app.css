@@ -195,6 +195,37 @@ body.app-shell {
   background: color-mix(in srgb, var(--pico-background-color) 52%, var(--pico-card-background-color));
 }
 
+.admin-section > .panel-header {
+  margin-bottom: 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.admin-section > .panel-header::-webkit-details-marker {
+  display: none;
+}
+
+.admin-section > .panel-header::after {
+  margin-left: auto;
+  color: var(--pico-muted-color);
+  content: "+";
+  font-size: 1.25rem;
+  font-weight: 400;
+}
+
+.admin-section[open] > .panel-header {
+  margin-bottom: 1.15rem;
+}
+
+.admin-section[open] > .panel-header::after {
+  content: "−";
+}
+
+.admin-section > .panel-header:focus-visible {
+  outline: 0.2rem solid var(--pico-primary-focus);
+  outline-offset: 0.2rem;
+}
+
 .panel-header-icon {
   width: 2.45rem;
   height: 2.45rem;

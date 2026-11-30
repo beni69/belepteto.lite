@@ -54,6 +54,9 @@ func TestAdminCreateUser(t *testing.T) {
 	if !strings.Contains(string(body), "new@example.com") {
 		t.Fatalf("refreshed user list omitted created user: %s", body)
 	}
+	if strings.Contains(string(body), `id="user-list"`) {
+		t.Error("user-list response must leave the persistent HTMX target in place")
+	}
 }
 
 func TestAdminCreateUserDuplicateEmail(t *testing.T) {

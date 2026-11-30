@@ -1,19 +1,12 @@
 {{define "user-list"}}
-<section id="user-list" class="panel list-panel user-list-panel"
-         hx-get="/htmx/admin/users" hx-trigger="user-created from:body" hx-swap="outerHTML" hx-sync="this:replace">
-  <header class="panel-header">
-    <span class="panel-header-icon"><svg class="icon" aria-hidden="true"><use href="#icon-users"></use></svg></span>
-    <h2>People</h2>
-  </header>
-  {{if .Error}}<p class="notice-error" role="alert">{{.Error}}</p>{{end}}
-  {{if .Users}}
-    <ul class="user-card-list">
-      {{range .Users}}{{template "user-row" .}}{{end}}
-    </ul>
-  {{else if not .Error}}
-    <p class="empty-state"><svg class="icon" aria-hidden="true"><use href="#icon-users"></use></svg>No users registered yet.</p>
-  {{end}}
-</section>
+{{if .Error}}<p class="notice-error" role="alert">{{.Error}}</p>{{end}}
+{{if .Users}}
+  <ul class="user-card-list">
+    {{range .Users}}{{template "user-row" .}}{{end}}
+  </ul>
+{{else if not .Error}}
+  <p class="empty-state"><svg class="icon" aria-hidden="true"><use href="#icon-users"></use></svg>No users registered yet.</p>
+{{end}}
 {{end}}
 
 {{define "user-row"}}
