@@ -428,7 +428,7 @@ func (s *server) handleAdminCardReadLog(w http.ResponseWriter, r *http.Request) 
 // renderUserList renders the whole user list fragment, optionally with an error
 // message shown above the list.
 func (s *server) renderUserList(w http.ResponseWriter, r *http.Request, errMsg string) {
-	users, err := s.store.ListUsersWithCards()
+	users, err := s.store.ListUsersWithCardsFiltered(adminUserListFilterFromRequest(r))
 	if err != nil {
 		s.logger.Error("list users", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -452,4 +452,26 @@ func (s *server) renderUserList(w http.ResponseWriter, r *http.Request, errMsg s
 		s.logger.Error("render user-list", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 	}
+}
+
+func adminUserListFilterFromRequest(r *http.Request) userListFilter {
+	filter := userListFilter{
+		Search: strings.TrimSpace(r.URL.Query().Get("search")),
+		Status: r.URL.Query().Get("status"),
+		Role:   r.URL.Query().Get("role"),
+		Access: r.URL.Query().Get("access"),
+	}
+	if filter.Status == "" {
+		filter.Status = "active"
+	}
+	if filter.Status != "active" && filter.Status != "inactive" && filter.Status != "all" {
+		filter.Status = "active"
+	}
+	if filter.Role != "admin" && filter.Role != "user" {
+		filter.Role = "all"
+	}
+	if filter.Access != "always" && filter.Access != "scheduled" {
+		filter.Access = "all"
+	}
+	return filter
 }

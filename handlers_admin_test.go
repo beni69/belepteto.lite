@@ -59,6 +59,107 @@ func TestAdminCreateUser(t *testing.T) {
 	}
 }
 
+func TestAdminUserListFilters(t *testing.T) {
+	srv, store := authTestServer(t)
+	seedUser(t, store, "admin@example.com", "pw", true)
+	seedUser(t, store, "alice@example.com", "pw", false)
+	scheduled := seedUser(t, store, "scheduled@example.com", "pw", false)
+	inactive := seedUser(t, store, "inactive@example.com", "pw", false)
+	if err := store.SetUserPermanentAccess(scheduled.ID, false); err != nil {
+		t.Fatalf("make user scheduled-only: %v", err)
+	}
+	if err := store.SetUserActive(inactive.ID, false); err != nil {
+		t.Fatalf("deactivate user: %v", err)
+	}
+	admin := login(t, srv, "admin@example.com", "pw")
+
+	resp, err := admin.Get(srv.URL + "/admin")
+	if err != nil {
+		t.Fatalf("get admin page: %v", err)
+	}
+	page, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("admin page status = %d, want 200", resp.StatusCode)
+	}
+	if !strings.Contains(string(page), `<option value="active" selected>Active users</option>`) {
+		t.Error("People status filter should default to active users")
+	}
+
+	tests := []struct {
+		name    string
+		query   string
+		want    []string
+		missing []string
+	}{
+		{
+			name:    "active by default",
+			query:   "",
+			want:    []string{"admin@example.com", "alice@example.com", "scheduled@example.com"},
+			missing: []string{"inactive@example.com"},
+		},
+		{
+			name:  "all statuses",
+			query: "?status=all",
+			want:  []string{"admin@example.com", "alice@example.com", "scheduled@example.com", "inactive@example.com"},
+		},
+		{
+			name:    "case-insensitive email search",
+			query:   "?search=ALICE",
+			want:    []string{"alice@example.com"},
+			missing: []string{"admin@example.com", "scheduled@example.com", "inactive@example.com"},
+		},
+		{
+			name:    "deactivated users",
+			query:   "?status=inactive",
+			want:    []string{"inactive@example.com"},
+			missing: []string{"admin@example.com", "alice@example.com", "scheduled@example.com"},
+		},
+		{
+			name:    "admin role",
+			query:   "?role=admin",
+			want:    []string{"admin@example.com"},
+			missing: []string{"alice@example.com", "scheduled@example.com", "inactive@example.com"},
+		},
+		{
+			name:    "scheduled access",
+			query:   "?access=scheduled",
+			want:    []string{"scheduled@example.com"},
+			missing: []string{"admin@example.com", "alice@example.com", "inactive@example.com"},
+		},
+		{
+			name:    "combined filters",
+			query:   "?status=inactive&role=user&access=always",
+			want:    []string{"inactive@example.com"},
+			missing: []string{"admin@example.com", "alice@example.com", "scheduled@example.com"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resp, err := admin.Get(srv.URL + "/htmx/admin/users" + tt.query)
+			if err != nil {
+				t.Fatalf("get filtered user list: %v", err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d, want 200: %s", resp.StatusCode, body)
+			}
+			for _, email := range tt.want {
+				if !strings.Contains(string(body), email) {
+					t.Errorf("filtered list missing %q: %s", email, body)
+				}
+			}
+			for _, email := range tt.missing {
+				if strings.Contains(string(body), email) {
+					t.Errorf("filtered list unexpectedly contains %q: %s", email, body)
+				}
+			}
+		})
+	}
+}
+
 func TestAdminCreateUserDuplicateEmail(t *testing.T) {
 	srv, store := authTestServer(t)
 	seedUser(t, store, "admin@example.com", "pw", true)

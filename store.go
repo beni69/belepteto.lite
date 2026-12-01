@@ -410,6 +410,42 @@ func (s *Store) ListUsersWithCards() ([]User, error) {
 	return users, err
 }
 
+type userListFilter struct {
+	Search string
+	Status string
+	Role   string
+	Access string
+}
+
+func (s *Store) ListUsersWithCardsFiltered(filter userListFilter) ([]User, error) {
+	q := s.db.Preload("Cards")
+	if filter.Search != "" {
+		q = q.Where("LOWER(email) LIKE ?", "%"+strings.ToLower(filter.Search)+"%")
+	}
+	switch filter.Status {
+	case "active":
+		q = q.Where("active = ?", true)
+	case "inactive":
+		q = q.Where("active = ?", false)
+	}
+	switch filter.Role {
+	case "admin":
+		q = q.Where("admin = ?", true)
+	case "user":
+		q = q.Where("admin = ?", false)
+	}
+	switch filter.Access {
+	case "always":
+		q = q.Where("permanent_access = ?", true)
+	case "scheduled":
+		q = q.Where("permanent_access = ?", false)
+	}
+
+	var users []User
+	err := q.Order("created_at asc").Find(&users).Error
+	return users, err
+}
+
 func (s *Store) CardsByUser(userID uint) ([]Card, error) {
 	var cards []Card
 	err := s.db.Where("user_id = ?", userID).Order("created_at asc").Find(&cards).Error

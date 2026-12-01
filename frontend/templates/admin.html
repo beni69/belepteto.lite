@@ -42,12 +42,48 @@
     <div id="user-create-result" class="user-create-result" aria-live="polite"></div>
   </details>
 
-  <details class="panel admin-section">
+  <details class="panel admin-section" id="user-list">
     <summary class="panel-header">
       <span class="panel-header-icon"><svg class="icon" aria-hidden="true"><use href="#icon-users"></use></svg></span>
       <h2>People</h2>
     </summary>
-    <div id="user-list" class="user-list-region" hx-get="/htmx/admin/users" hx-trigger="load, user-created from:body" hx-swap="innerHTML" hx-sync="this:replace">
+    <form id="user-list-filters" class="user-list-filters"
+          hx-get="/htmx/admin/users" hx-target="#user-list-results" hx-swap="innerHTML"
+          hx-trigger="input delay:300ms, change" hx-sync="#user-list-results:replace">
+      <label class="user-filter-search">
+        Search by email
+        <input type="search" name="search" autocomplete="off" placeholder="Enter an email">
+      </label>
+      <label>
+        Status
+        <select name="status">
+          <option value="active" selected>Active users</option>
+          <option value="inactive">Deactivated users</option>
+          <option value="all">All users</option>
+        </select>
+      </label>
+      <label>
+        Role
+        <select name="role">
+          <option value="all" selected>All roles</option>
+          <option value="admin">Admins</option>
+          <option value="user">Users</option>
+        </select>
+      </label>
+      <label>
+        Door access
+        <select name="access">
+          <option value="all" selected>All access types</option>
+          <option value="always">Always allowed</option>
+          <option value="scheduled">Scheduled only</option>
+        </select>
+      </label>
+      <button type="reset" class="secondary outline button-compact"
+              hx-on:click="setTimeout(() => htmx.trigger(this.form, 'change'), 0)">Reset filters</button>
+    </form>
+    <div id="user-list-results" hx-get="/htmx/admin/users" hx-include="#user-list-filters"
+         hx-trigger="load, user-created from:body, user-updated from:body" hx-swap="innerHTML"
+         hx-sync="this:replace">
       <p class="loading-state" aria-busy="true"><svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg>Loading users…</p>
     </div>
   </details>
