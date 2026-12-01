@@ -107,6 +107,13 @@
             <div class="card-identity-copy">
               <span class="record-eyebrow">Card UID prefix</span>
               <code>{{.CardUIDPrefix}}</code>
+              {{if .Active}}
+                <span class="status-pill status-positive">Active</span>
+              {{else if .AdminSuspended}}
+                <span class="status-pill status-negative">Suspended by admin</span>
+              {{else}}
+                <span class="status-pill status-neutral">Suspended by user</span>
+              {{end}}
             </div>
           </div>
           <form class="card-label-form" hx-post="/htmx/admin/users/{{$.ID}}/cards/{{.ID}}/relabel"
@@ -115,12 +122,28 @@
             <input id="admin-card-label-{{$.ID}}-{{.ID}}" type="text" name="label" value="{{.Label}}" placeholder="Add a label"
                    aria-label="Label for card {{.CardUIDPrefix}}" hx-trigger="change">
           </form>
-          <button type="button" class="secondary outline button-danger button-with-icon button-compact"
-                  hx-delete="/htmx/admin/users/{{$.ID}}/cards/{{.ID}}"
-                  hx-target="#admin-user-cards-{{$.ID}}" hx-swap="outerHTML"
-                  hx-confirm="Unpair card {{.CardUIDPrefix}} from {{$.Email}}? It can be paired again afterwards.">
-            <svg class="icon" aria-hidden="true"><use href="#icon-trash"></use></svg><span>Unpair</span>
-          </button>
+          <div class="admin-card-actions">
+            {{if .Active}}
+              <button type="button" class="secondary outline button-danger button-with-icon button-compact"
+                      hx-post="/htmx/admin/users/{{$.ID}}/cards/{{.ID}}/suspend"
+                      hx-target="#admin-user-cards-{{$.ID}}" hx-swap="outerHTML"
+                      hx-confirm="Suspend card {{.CardUIDPrefix}} for {{$.Email}}?">
+                <svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span>Suspend</span>
+              </button>
+            {{else}}
+              <button type="button" class="secondary outline button-with-icon button-compact"
+                      hx-post="/htmx/admin/users/{{$.ID}}/cards/{{.ID}}/reactivate"
+                      hx-target="#admin-user-cards-{{$.ID}}" hx-swap="outerHTML">
+                <svg class="icon" aria-hidden="true"><use href="#icon-check-circle"></use></svg><span>Reactivate</span>
+              </button>
+            {{end}}
+            <button type="button" class="secondary outline button-danger button-with-icon button-compact"
+                    hx-delete="/htmx/admin/users/{{$.ID}}/cards/{{.ID}}"
+                    hx-target="#admin-user-cards-{{$.ID}}" hx-swap="outerHTML"
+                    hx-confirm="Unpair card {{.CardUIDPrefix}} from {{$.Email}}? It can be paired again afterwards.">
+              <svg class="icon" aria-hidden="true"><use href="#icon-trash"></use></svg><span>Unpair</span>
+            </button>
+          </div>
         </li>
       {{end}}
     </ul>

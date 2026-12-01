@@ -448,6 +448,26 @@ body.app-shell {
   padding: 0.75rem 0.85rem;
 }
 
+.card-actions,
+.admin-card-actions {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.45rem;
+}
+
+.card-actions > button,
+.admin-card-actions > button {
+  margin: 0;
+}
+
+.card-suspension-note {
+  color: var(--pico-muted-color);
+  font-size: 0.82rem;
+}
+
 .card-identity {
   display: flex;
   min-width: 0;
@@ -962,18 +982,28 @@ body.app-shell {
   }
 
   .card-row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.65rem;
   }
 
   .card-label-form {
     grid-column: 1 / -1;
-    grid-row: 2;
+    grid-row: 3;
   }
 
-  .card-row > button {
-    grid-column: 2;
-    grid-row: 1;
+  .card-actions {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .card-actions > button {
+    width: 100%;
+  }
+
+  .card-suspension-note {
+    grid-column: 1 / -1;
   }
 
   .user-actions {
@@ -1303,18 +1333,17 @@ body.door-open-armed {
 }
 
 @media (max-width: 42rem) {
+  .admin-card-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-card-actions > button {
+    width: 100%;
+  }
+
   .admin-card-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .admin-card-row .card-label-form {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-
-  .admin-card-row > button {
-    grid-column: 2;
-    grid-row: 1;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .build-version {

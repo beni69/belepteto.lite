@@ -331,7 +331,17 @@ func TestAdminCardManagementIsAdminOnlyAndOwnerScoped(t *testing.T) {
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("cross-owner unpair status = %d, want 404", resp.StatusCode)
 	}
-	if cards, _ := store.CardsByUser(owner.ID); len(cards) != 1 {
-		t.Fatalf("owner card should remain after cross-owner request")
+	resp, err = admin.PostForm(
+		fmt.Sprintf("%s/htmx/admin/users/%d/cards/%d/suspend", srv.URL, other.ID, card.ID), url.Values{})
+	if err != nil {
+		t.Fatalf("cross-owner suspend: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("cross-owner suspend status = %d, want 404", resp.StatusCode)
+	}
+	cards, err := store.CardsByUser(owner.ID)
+	if err != nil || len(cards) != 1 || !cards[0].Active || cards[0].AdminSuspended {
+		t.Fatalf("owner card should remain active after cross-owner suspend: %+v, err = %v", cards, err)
 	}
 }

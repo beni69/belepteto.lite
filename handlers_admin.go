@@ -21,9 +21,11 @@ type adminUserView struct {
 }
 
 type adminCardView struct {
-	ID            uint
-	CardUIDPrefix string
-	Label         string
+	ID             uint
+	CardUIDPrefix  string
+	Label          string
+	Active         bool
+	AdminSuspended bool
 }
 
 func adminUserViewFor(user User) adminUserView {
@@ -37,9 +39,11 @@ func adminUserViewFor(user User) adminUserView {
 	}
 	for _, card := range user.Cards {
 		view.Cards = append(view.Cards, adminCardView{
-			ID:            card.ID,
-			CardUIDPrefix: card.CardUIDPrefix,
-			Label:         card.Label,
+			ID:             card.ID,
+			CardUIDPrefix:  card.CardUIDPrefix,
+			Label:          card.Label,
+			Active:         card.Active,
+			AdminSuspended: card.AdminSuspended,
 		})
 	}
 	return view
@@ -246,6 +250,31 @@ func (s *server) handleAdminCardDelete(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.logger.Error("admin unpair card", "user", userID, "card", cardID, "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	s.renderAdminUserCards(w, userID)
+}
+
+func (s *server) handleAdminCardSuspend(w http.ResponseWriter, r *http.Request) {
+	s.setAdminUserCardActive(w, r, false)
+}
+
+func (s *server) handleAdminCardReactivate(w http.ResponseWriter, r *http.Request) {
+	s.setAdminUserCardActive(w, r, true)
+}
+
+func (s *server) setAdminUserCardActive(w http.ResponseWriter, r *http.Request, active bool) {
+	userID, cardID, ok := s.adminCardRouteIDs(w, r)
+	if !ok {
+		return
+	}
+	if err := s.store.SetAdminUserCardActive(userID, cardID, active); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			http.Error(w, "card not found", http.StatusNotFound)
+			return
+		}
+		s.logger.Error("set admin card active", "user", userID, "card", cardID, "active", active, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
