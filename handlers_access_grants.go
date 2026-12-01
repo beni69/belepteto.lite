@@ -46,7 +46,7 @@ func (s *server) setAdminUserPermanentAccess(w http.ResponseWriter, r *http.Requ
 	}
 
 	w.Header().Set("HX-Trigger", "user-updated")
-	s.renderAdminUserRow(w, uint(id))
+	s.renderAdminUserRow(w, r, uint(id))
 }
 
 func (s *server) handleAdminAccessGrantList(w http.ResponseWriter, r *http.Request) {

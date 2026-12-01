@@ -85,6 +85,7 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 			r.Get("/htmx/admin/access-grant-users", s.handleAdminAccessGrantUsers)
 			r.Post("/htmx/admin/users/{id}/activate", s.handleAdminUserActivate)
 			r.Post("/htmx/admin/users/{id}/deactivate", s.handleAdminUserDeactivate)
+			r.Post("/htmx/admin/users/{id}/admin", s.handleAdminUserSetAdmin)
 			r.Post("/htmx/admin/users/{id}/pair", s.handleAdminUserPairStart)
 			r.Get("/htmx/admin/users/{id}/pair/status", s.handleAdminUserPairStatus)
 			r.Get("/htmx/admin/users/{userID}/cards", s.handleAdminUserCards)
