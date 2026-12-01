@@ -2,8 +2,10 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -35,6 +37,120 @@ func TestCardDeleteOwn(t *testing.T) {
 	}
 	if cards, _ := store.CardsByUser(u.ID); len(cards) != 0 {
 		t.Errorf("card should be deleted, %d remain", len(cards))
+	}
+}
+
+func TestCardOwnerCanSuspendAndReactivateOwnCard(t *testing.T) {
+	srv, store := authTestServer(t)
+	user := seedUser(t, store, "u@example.com", "pw", false)
+	client := login(t, srv, "u@example.com", "pw")
+	card := seedCard(t, store, user.ID, "aa:bb:cc:01", "keychain")
+
+	resp, err := client.PostForm(fmt.Sprintf("%s/htmx/cards/%d/suspend", srv.URL, card.ID), url.Values{})
+	if err != nil {
+		t.Fatalf("suspend own card: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "Suspended by you") || !strings.Contains(string(body), "Reactivate") {
+		t.Fatalf("suspend response = %d/%s", resp.StatusCode, body)
+	}
+
+	cards, err := store.CardsByUser(user.ID)
+	if err != nil || len(cards) != 1 || cards[0].Active || cards[0].AdminSuspended || cards[0].Label != "keychain" {
+		t.Fatalf("card after owner suspension = %+v, err = %v", cards, err)
+	}
+
+	resp, err = client.PostForm(fmt.Sprintf("%s/htmx/cards/%d/reactivate", srv.URL, card.ID), url.Values{})
+	if err != nil {
+		t.Fatalf("reactivate own card: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "Active") || !strings.Contains(string(body), "Suspend") {
+		t.Fatalf("reactivate response = %d/%s", resp.StatusCode, body)
+	}
+	cards, err = store.CardsByUser(user.ID)
+	if err != nil || len(cards) != 1 || !cards[0].Active || cards[0].AdminSuspended {
+		t.Fatalf("card after owner reactivation = %+v, err = %v", cards, err)
+	}
+}
+
+func TestCardOwnerCannotSuspendAnotherUsersCard(t *testing.T) {
+	srv, store := authTestServer(t)
+	owner := seedUser(t, store, "owner@example.com", "pw", false)
+	seedUser(t, store, "other@example.com", "pw", false)
+	card := seedCard(t, store, owner.ID, "aa:bb:cc:03", "owned")
+	other := login(t, srv, "other@example.com", "pw")
+
+	resp, err := other.PostForm(fmt.Sprintf("%s/htmx/cards/%d/suspend", srv.URL, card.ID), url.Values{})
+	if err != nil {
+		t.Fatalf("suspend another user's card: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("cross-user suspension status = %d, want 404", resp.StatusCode)
+	}
+	cards, err := store.CardsByUser(owner.ID)
+	if err != nil || len(cards) != 1 || !cards[0].Active {
+		t.Fatalf("owner card after cross-user suspension = %+v, err = %v", cards, err)
+	}
+}
+
+func TestAdminSuspensionCannotBeOverriddenByCardOwner(t *testing.T) {
+	srv, store := authTestServer(t)
+	seedUser(t, store, "admin@example.com", "pw", true)
+	owner := seedUser(t, store, "owner@example.com", "pw", false)
+	card := seedCard(t, store, owner.ID, "aa:bb:cc:02", "keychain")
+	admin := login(t, srv, "admin@example.com", "pw")
+	user := login(t, srv, "owner@example.com", "pw")
+	adminCardURL := fmt.Sprintf("%s/htmx/admin/users/%d/cards/%d", srv.URL, owner.ID, card.ID)
+
+	resp, err := admin.PostForm(adminCardURL+"/suspend", url.Values{})
+	if err != nil {
+		t.Fatalf("admin suspend card: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "Suspended by admin") || !strings.Contains(string(body), "Reactivate") {
+		t.Fatalf("admin suspension response = %d/%s", resp.StatusCode, body)
+	}
+
+	resp, err = user.PostForm(fmt.Sprintf("%s/htmx/cards/%d/reactivate", srv.URL, card.ID), url.Values{})
+	if err != nil {
+		t.Fatalf("owner reactivate admin-suspended card: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("owner reactivation status = %d, want 403", resp.StatusCode)
+	}
+
+	req, _ := http.NewRequest(http.MethodDelete, fmt.Sprintf("%s/htmx/cards/%d", srv.URL, card.ID), nil)
+	resp, err = user.Do(req)
+	if err != nil {
+		t.Fatalf("owner remove admin-suspended card: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("owner removal status = %d, want 403", resp.StatusCode)
+	}
+	cards, err := store.CardsByUser(owner.ID)
+	if err != nil || len(cards) != 1 || cards[0].Active || !cards[0].AdminSuspended {
+		t.Fatalf("card after blocked owner actions = %+v, err = %v", cards, err)
+	}
+
+	resp, err = admin.PostForm(adminCardURL+"/reactivate", url.Values{})
+	if err != nil {
+		t.Fatalf("admin reactivate card: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "Active") {
+		t.Fatalf("admin reactivation response = %d/%s", resp.StatusCode, body)
+	}
+	cards, err = store.CardsByUser(owner.ID)
+	if err != nil || len(cards) != 1 || !cards[0].Active || cards[0].AdminSuspended {
+		t.Fatalf("card after admin reactivation = %+v, err = %v", cards, err)
 	}
 }
 

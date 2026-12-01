@@ -81,6 +81,8 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 		r.Get("/htmx/cards/pair/status", s.handleCardPairStatus)
 		r.Delete("/htmx/cards/{id}", s.handleCardDelete)
 		r.Post("/htmx/cards/{id}/relabel", s.handleCardRelabel)
+		r.Post("/htmx/cards/{id}/suspend", s.handleCardSuspend)
+		r.Post("/htmx/cards/{id}/reactivate", s.handleCardReactivate)
 		r.Post("/htmx/account/password", s.handlePasswordChange)
 
 		r.Group(func(r chi.Router) {
@@ -97,6 +99,8 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 			r.Get("/htmx/admin/users/{userID}/cards", s.handleAdminUserCards)
 			r.Post("/htmx/admin/users/{userID}/cards/{cardID}/relabel", s.handleAdminCardRelabel)
 			r.Delete("/htmx/admin/users/{userID}/cards/{cardID}", s.handleAdminCardDelete)
+			r.Post("/htmx/admin/users/{userID}/cards/{cardID}/suspend", s.handleAdminCardSuspend)
+			r.Post("/htmx/admin/users/{userID}/cards/{cardID}/reactivate", s.handleAdminCardReactivate)
 
 			r.Get("/htmx/admin/logs/entries", s.handleAdminEntryLog)
 			r.Get("/htmx/admin/logs/cardreads", s.handleAdminCardReadLog)
