@@ -211,6 +211,19 @@ Users add cards by pairing, not by typing a UID:
    told the reader is busy. It times out after 10 seconds if no card is
    presented.
 
+Admins can configure separate card self-service defaults for admin and regular
+accounts: pairing new cards, editing labels, and removing cards can each be
+allowed or blocked. A per-user override can inherit the current role default or
+explicitly allow/block each action. Admins can still manage cards for any
+account regardless of self-service permissions. Fresh installs allow all three
+self-service actions for both groups by default.
+
+The optional maximum active-card count is per account; `0` means unlimited.
+It applies to both user and admin pairing. Changing the limit never deletes or
+deactivates existing cards. Accounts over a newly lowered limit are flagged for
+admin cleanup, and no new cards can be assigned until the account is below the
+limit.
+
 ## Not implemented (by design)
 
 This is the "lite" build. The following parts of the full protocol/system are

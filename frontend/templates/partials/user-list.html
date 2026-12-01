@@ -1,6 +1,6 @@
 {{define "user-list"}}
 <section id="user-list" class="panel list-panel user-list-panel"
-         hx-get="/htmx/admin/users" hx-trigger="user-created from:body" hx-swap="outerHTML" hx-sync="this:replace">
+         hx-get="/htmx/admin/users" hx-trigger="user-created from:body, user-updated from:body, card-permissions-updated from:body" hx-swap="outerHTML" hx-sync="this:replace">
   <header class="panel-header">
     <span class="panel-header-icon"><svg class="icon" aria-hidden="true"><use href="#icon-users"></use></svg></span>
     <h2>People</h2>
@@ -42,18 +42,27 @@
           {{else}}
             <span class="status-pill status-info"><svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg>Only during listed times</span>
           {{end}}
+          {{if .CardPermissions.OverLimit}}
+            <span class="status-pill status-negative">Over card limit {{.CardPermissions.ActiveCardCount}}/{{.CardPermissions.MaxCardsPerUser}}</span>
+          {{else if .CardPermissions.CardLimitReached}}
+            <span class="status-pill status-neutral">Card limit reached {{.CardPermissions.ActiveCardCount}}/{{.CardPermissions.MaxCardsPerUser}}</span>
+          {{end}}
         </div>
       </div>
     </div>
 
     <div class="user-actions" role="group" aria-label="Actions for {{.Email}}">
       <div id="admin-pair-{{.ID}}" class="user-pair-area">
-        <button type="button" class="secondary outline button-with-icon button-compact"
-                hx-post="/htmx/admin/users/{{.ID}}/pair"
-                hx-target="#admin-pair-{{.ID}}"
-                hx-swap="innerHTML">
-          <svg class="icon" aria-hidden="true"><use href="#icon-card-plus"></use></svg><span>Pair card</span>
-        </button>
+        {{if .CardPermissions.CardLimitReached}}
+          <span class="status-pill status-neutral">Card limit reached</span>
+        {{else}}
+          <button type="button" class="secondary outline button-with-icon button-compact"
+                  hx-post="/htmx/admin/users/{{.ID}}/pair"
+                  hx-target="#admin-pair-{{.ID}}"
+                  hx-swap="innerHTML">
+            <svg class="icon" aria-hidden="true"><use href="#icon-card-plus"></use></svg><span>Pair card</span>
+          </button>
+        {{end}}
       </div>
       {{if .PermanentAccess}}
         <button type="button" class="secondary outline button-with-icon button-compact"
@@ -91,6 +100,44 @@
     </div>
 
     {{template "admin-user-cards" .}}
+
+    <details class="admin-card-permission-manager">
+      <summary><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg>Self-service card permissions</summary>
+      <form class="form-stack admin-card-permission-form" hx-post="/htmx/admin/users/{{.ID}}/card-permissions"
+            hx-target="#user-{{.ID}}" hx-swap="outerHTML">
+        <div class="admin-card-permission-fields">
+          <label>
+            Create / pair own cards
+            <select name="create">
+              <option value="inherit" {{if eq .CardCreateOverride "inherit"}}selected{{end}}>Use role default</option>
+              <option value="allow" {{if eq .CardCreateOverride "allow"}}selected{{end}}>Allow</option>
+              <option value="deny" {{if eq .CardCreateOverride "deny"}}selected{{end}}>Block</option>
+            </select>
+            <small>Effective now: {{if .CardPermissions.CanCreateOwnCards}}Allowed{{else}}Blocked{{end}}</small>
+          </label>
+          <label>
+            Manage / relabel own cards
+            <select name="manage">
+              <option value="inherit" {{if eq .CardManageOverride "inherit"}}selected{{end}}>Use role default</option>
+              <option value="allow" {{if eq .CardManageOverride "allow"}}selected{{end}}>Allow</option>
+              <option value="deny" {{if eq .CardManageOverride "deny"}}selected{{end}}>Block</option>
+            </select>
+            <small>Effective now: {{if .CardPermissions.CanManageOwnCards}}Allowed{{else}}Blocked{{end}}</small>
+          </label>
+          <label>
+            Delete / unpair own cards
+            <select name="delete">
+              <option value="inherit" {{if eq .CardDeleteOverride "inherit"}}selected{{end}}>Use role default</option>
+              <option value="allow" {{if eq .CardDeleteOverride "allow"}}selected{{end}}>Allow</option>
+              <option value="deny" {{if eq .CardDeleteOverride "deny"}}selected{{end}}>Block</option>
+            </select>
+            <small>Effective now: {{if .CardPermissions.CanDeleteOwnCards}}Allowed{{else}}Blocked{{end}}</small>
+          </label>
+        </div>
+        <small class="field-note">An override remains attached to this account if its role changes. Inherit follows the current role default.</small>
+        <button type="submit" class="secondary outline button-with-icon button-compact"><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span>Save user permissions</span></button>
+      </form>
+    </details>
   </article>
 </li>
 {{end}}

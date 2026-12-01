@@ -11,13 +11,17 @@ import (
 )
 
 type adminUserView struct {
-	ID              uint
-	Email           string
-	Admin           bool
-	Active          bool
-	PermanentAccess bool
-	CardsExpanded   bool
-	Cards           []adminCardView
+	ID                 uint
+	Email              string
+	Admin              bool
+	Active             bool
+	PermanentAccess    bool
+	CardCreateOverride string
+	CardManageOverride string
+	CardDeleteOverride string
+	CardPermissions    CardSelfServicePermissions
+	CardsExpanded      bool
+	Cards              []adminCardView
 }
 
 type adminCardView struct {
@@ -28,12 +32,15 @@ type adminCardView struct {
 
 func adminUserViewFor(user User) adminUserView {
 	view := adminUserView{
-		ID:              user.ID,
-		Email:           user.Email,
-		Admin:           user.Admin,
-		Active:          user.Active,
-		PermanentAccess: user.PermanentAccess,
-		Cards:           make([]adminCardView, 0, len(user.Cards)),
+		ID:                 user.ID,
+		Email:              user.Email,
+		Admin:              user.Admin,
+		Active:             user.Active,
+		PermanentAccess:    user.PermanentAccess,
+		CardCreateOverride: cardPermissionOverrideValue(user.CardCreateOverride),
+		CardManageOverride: cardPermissionOverrideValue(user.CardManageOverride),
+		CardDeleteOverride: cardPermissionOverrideValue(user.CardDeleteOverride),
+		Cards:              make([]adminCardView, 0, len(user.Cards)),
 	}
 	for _, card := range user.Cards {
 		view.Cards = append(view.Cards, adminCardView{
@@ -43,6 +50,19 @@ func adminUserViewFor(user User) adminUserView {
 		})
 	}
 	return view
+}
+
+func applyCardPermissionsToAdminUserView(view *adminUserView, user User, policy CardPermissionPolicy) {
+	activeCardCount := 0
+	for _, card := range user.Cards {
+		if card.Active {
+			activeCardCount++
+		}
+	}
+	view.CardPermissions = effectiveCardSelfServicePermissions(user, policy, activeCardCount)
+	view.CardCreateOverride = cardPermissionOverrideValue(user.CardCreateOverride)
+	view.CardManageOverride = cardPermissionOverrideValue(user.CardManageOverride)
+	view.CardDeleteOverride = cardPermissionOverrideValue(user.CardDeleteOverride)
 }
 
 func (s *server) handleAdminUserList(w http.ResponseWriter, r *http.Request) {
@@ -88,6 +108,73 @@ func (s *server) handleAdminUserCreate(w http.ResponseWriter, r *http.Request) {
 	s.renderUserCreateResult(w, "User registered: "+email, "")
 }
 
+func (s *server) handleAdminCardPermissionPolicyUpdate(w http.ResponseWriter, r *http.Request) {
+	maxCards, err := parseMaxCardsPerUser(r.FormValue("max_cards_per_user"))
+	if err != nil {
+		s.renderCardPermissionResult(w, "", "Maximum active cards must be zero or a positive number.")
+		return
+	}
+	policy := CardPermissionPolicy{
+		ID:                     1,
+		AdminCanCreateOwnCards: r.FormValue("admin_create") == "on",
+		AdminCanManageOwnCards: r.FormValue("admin_manage") == "on",
+		AdminCanDeleteOwnCards: r.FormValue("admin_delete") == "on",
+		UserCanCreateOwnCards:  r.FormValue("user_create") == "on",
+		UserCanManageOwnCards:  r.FormValue("user_manage") == "on",
+		UserCanDeleteOwnCards:  r.FormValue("user_delete") == "on",
+		MaxCardsPerUser:        maxCards,
+	}
+	if err := s.store.SaveCardPermissionPolicy(policy); err != nil {
+		s.logger.Error("save card permission policy", "err", err)
+		s.renderCardPermissionResult(w, "", "Could not save the card permissions.")
+		return
+	}
+	w.Header().Set("HX-Trigger", "card-permissions-updated")
+	s.renderCardPermissionResult(w, "Default card permissions saved.", "")
+}
+
+func (s *server) handleAdminUserCardPermissionUpdate(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseUint(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id == 0 {
+		http.Error(w, "bad user id", http.StatusBadRequest)
+		return
+	}
+	create, err := parseCardPermissionOverride(r.FormValue("create"))
+	if err != nil {
+		http.Error(w, "invalid create permission", http.StatusBadRequest)
+		return
+	}
+	manage, err := parseCardPermissionOverride(r.FormValue("manage"))
+	if err != nil {
+		http.Error(w, "invalid manage permission", http.StatusBadRequest)
+		return
+	}
+	delete, err := parseCardPermissionOverride(r.FormValue("delete"))
+	if err != nil {
+		http.Error(w, "invalid delete permission", http.StatusBadRequest)
+		return
+	}
+	if err := s.store.SetUserCardPermissionOverrides(uint(id), create, manage, delete); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			http.Error(w, "user not found", http.StatusNotFound)
+			return
+		}
+		s.logger.Error("set user card permission overrides", "user", id, "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("HX-Trigger", "user-updated")
+	s.renderAdminUserRow(w, uint(id))
+}
+
+func (s *server) renderCardPermissionResult(w http.ResponseWriter, success, errorMessage string) {
+	data := map[string]any{"Success": success, "Error": errorMessage}
+	if err := s.tmpl.Fragment(w, "card-permission-result", data); err != nil {
+		s.logger.Error("render card permission result", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+	}
+}
+
 func (s *server) renderUserCreateResult(w http.ResponseWriter, success, errorMessage string) {
 	if err := s.tmpl.Fragment(w, "user-create-result", map[string]any{
 		"Success": success,
@@ -127,8 +214,18 @@ func (s *server) handleAdminUserPairStart(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	permissions, err := s.store.CardSelfServicePermissions(user.ID)
+	if err != nil {
+		s.logger.Error("check admin card limit", "user", user.ID, "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	if permissions.CardLimitReached {
+		s.renderAdminPairStatusMessage(w, user.ID, string(PairingLimitReached), "This account has reached its active-card limit. Unpair a card before adding another.")
+		return
+	}
 
-	s.access.StartPairing(user.ID)
+	s.access.StartAdminPairing(user.ID)
 	s.renderAdminPairStatus(w, user.ID)
 }
 
@@ -173,7 +270,13 @@ func (s *server) adminUserView(userID uint) (adminUserView, error) {
 		return adminUserView{}, err
 	}
 	user.Cards = cards
-	return adminUserViewFor(*user), nil
+	policy, err := s.store.GetCardPermissionPolicy()
+	if err != nil {
+		return adminUserView{}, err
+	}
+	view := adminUserViewFor(*user)
+	applyCardPermissionsToAdminUserView(&view, *user, policy)
+	return view, nil
 }
 
 func (s *server) renderAdminUserCards(w http.ResponseWriter, userID uint) {
@@ -232,6 +335,7 @@ func (s *server) handleAdminCardRelabel(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set("HX-Trigger", "user-updated")
 	s.renderAdminUserCards(w, userID)
 }
 
@@ -249,15 +353,36 @@ func (s *server) handleAdminCardDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set("HX-Trigger", "user-updated")
 	s.renderAdminUserCards(w, userID)
 }
 
 func (s *server) renderAdminPairStatus(w http.ResponseWriter, userID uint) {
 	st := s.access.PairingStatusFor(userID)
+	permissions, err := s.store.CardSelfServicePermissions(userID)
+	if err != nil {
+		s.logger.Error("load card permissions for admin pairing status", "user", userID, "err", err)
+		permissions = CardSelfServicePermissions{}
+	}
+	if st.State == PairingPaired {
+		w.Header().Set("HX-Trigger", "user-updated")
+	}
+	if err := s.tmpl.Fragment(w, "admin-pair-status", map[string]any{
+		"UserID":          userID,
+		"State":           string(st.State),
+		"Message":         st.Message,
+		"CardPermissions": permissions,
+	}); err != nil {
+		s.logger.Error("render admin pair-status", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+	}
+}
+
+func (s *server) renderAdminPairStatusMessage(w http.ResponseWriter, userID uint, state, message string) {
 	if err := s.tmpl.Fragment(w, "admin-pair-status", map[string]any{
 		"UserID":  userID,
-		"State":   string(st.State),
-		"Message": st.Message,
+		"State":   state,
+		"Message": message,
 	}); err != nil {
 		s.logger.Error("render admin pair-status", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -396,9 +521,17 @@ func (s *server) renderUserList(w http.ResponseWriter, errMsg string) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	policy, err := s.store.GetCardPermissionPolicy()
+	if err != nil {
+		s.logger.Error("load card permission policy for user list", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
 	views := make([]adminUserView, 0, len(users))
 	for _, user := range users {
-		views = append(views, adminUserViewFor(user))
+		view := adminUserViewFor(user)
+		applyCardPermissionsToAdminUserView(&view, user, policy)
+		views = append(views, view)
 	}
 	data := map[string]any{"Users": views}
 	if errMsg != "" {

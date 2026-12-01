@@ -15,13 +15,15 @@ var ErrDoorAccessDenied = errors.New("door access denied")
 type PairingState string
 
 const (
-	PairingIdle      PairingState = "idle"
-	PairingWaiting   PairingState = "waiting"
-	PairingPaired    PairingState = "paired"
-	PairingTimeout   PairingState = "timeout"
-	PairingDuplicate PairingState = "duplicate"
-	PairingBusy      PairingState = "busy"
-	PairingError     PairingState = "error"
+	PairingIdle             PairingState = "idle"
+	PairingWaiting          PairingState = "waiting"
+	PairingPaired           PairingState = "paired"
+	PairingTimeout          PairingState = "timeout"
+	PairingDuplicate        PairingState = "duplicate"
+	PairingBusy             PairingState = "busy"
+	PairingError            PairingState = "error"
+	PairingPermissionDenied PairingState = "permission-denied"
+	PairingLimitReached     PairingState = "limit-reached"
 )
 
 // PairingStatus is what the frontend poll endpoint reads.
@@ -50,7 +52,8 @@ type AccessService struct {
 }
 
 type pairingSession struct {
-	userID uint
+	userID         uint
+	adminInitiated bool
 }
 
 func NewAccessService(store *Store, broker *Broker, topics ControllerTopics, logger *slog.Logger) *AccessService {
@@ -132,13 +135,24 @@ func (a *AccessService) Close() {
 // StartPairing begins a pairing session for userID. If a session is already
 // active (for anyone), the request is rejected as busy.
 func (a *AccessService) StartPairing(userID uint) {
+	a.startPairing(userID, false)
+}
+
+// StartAdminPairing begins pairing for a user on behalf of an administrator.
+// Self-service creation permissions do not apply, but the account card limit
+// still does when the card is assigned.
+func (a *AccessService) StartAdminPairing(userID uint) {
+	a.startPairing(userID, true)
+}
+
+func (a *AccessService) startPairing(userID uint, adminInitiated bool) {
 	a.mu.Lock()
 	if a.pairing != nil {
 		a.mu.Unlock()
 		a.setResult(userID, PairingStatus{State: PairingBusy, Message: "The reader is busy with another pairing. Try again shortly."})
 		return
 	}
-	a.pairing = &pairingSession{userID: userID}
+	a.pairing = &pairingSession{userID: userID, adminInitiated: adminInitiated}
 	a.lastResult[userID] = PairingStatus{State: PairingWaiting, Message: "Waiting for a card swipe…"}
 	a.timer = time.AfterFunc(a.timeout, func() { a.onTimeout(userID) })
 	a.mu.Unlock()
@@ -212,7 +226,7 @@ func (a *AccessService) onCardRead(_ string, payload []byte) {
 	a.mu.Unlock()
 
 	if pairing != nil {
-		a.handlePairingRead(pairing.userID, msg)
+		a.handlePairingRead(pairing.userID, pairing.adminInitiated, msg)
 		return
 	}
 	a.handleAccessRead(msg, received)
@@ -279,7 +293,7 @@ func (a *AccessService) handleAccessRead(msg CardReadMsg, received time.Time) {
 }
 
 // handlePairingRead assigns the first scanned card to the pairing user.
-func (a *AccessService) handlePairingRead(userID uint, msg CardReadMsg) {
+func (a *AccessService) handlePairingRead(userID uint, adminInitiated bool, msg CardReadMsg) {
 	uid := msg.Cards[0].CardID
 
 	// Tell the controller to do nothing with this read (no open, no deny, no
@@ -302,7 +316,19 @@ func (a *AccessService) handlePairingRead(userID uint, msg CardReadMsg) {
 		return
 	}
 
-	if err := a.store.CreateCard(&Card{UserID: userID, CardUID: uid, Active: true}); err != nil {
+	if err := a.store.CreatePairedCard(userID, uid, adminInitiated); err != nil {
+		if errors.Is(err, ErrDuplicate) {
+			a.setResult(userID, PairingStatus{State: PairingDuplicate, Message: "That card is already registered."})
+			return
+		}
+		if errors.Is(err, ErrCardSelfServiceDisabled) {
+			a.setResult(userID, PairingStatus{State: PairingPermissionDenied, Message: "Card self-service is disabled. Contact an administrator."})
+			return
+		}
+		if errors.Is(err, ErrCardLimitReached) {
+			a.setResult(userID, PairingStatus{State: PairingLimitReached, Message: "The active-card limit has been reached. Remove an active card or contact an administrator."})
+			return
+		}
 		a.logger.Error("pairing create card", "err", err)
 		a.setResult(userID, PairingStatus{State: PairingError, Message: "Could not save the card. Try again."})
 		return
