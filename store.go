@@ -50,7 +50,7 @@ func OpenStore(dsn string) (*Store, error) {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 
-	if err := db.AutoMigrate(&User{}, &Session{}, &Card{}, &AccessGrant{}, &AccessGrantSync{}, &CardRead{}, &Entry{}, &schemaMigration{}); err != nil {
+	if err := db.AutoMigrate(&User{}, &Session{}, &Card{}, &AccessGrant{}, &RecurringAccessSchedule{}, &AccessGrantSync{}, &CardRead{}, &Entry{}, &schemaMigration{}); err != nil {
 		return nil, fmt.Errorf("migrate schema: %w", err)
 	}
 	if err := migrateCardUID(db); err != nil {

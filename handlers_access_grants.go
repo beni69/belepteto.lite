@@ -19,7 +19,7 @@ import (
 )
 
 const maxExternalSnapshotBytes = 2 << 20
-const maxExternalSnapshotGrants = 2000
+const maxExternalSnapshotEntries = 2000
 
 func (s *server) handleAdminUserScheduledAccess(w http.ResponseWriter, r *http.Request) {
 	s.setAdminUserPermanentAccess(w, r, false)
@@ -118,6 +118,65 @@ func (s *server) handleAdminAccessGrantRevoke(w http.ResponseWriter, r *http.Req
 	s.renderAccessGrantList(w, "")
 }
 
+func (s *server) handleAdminRecurringScheduleList(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	s.renderRecurringScheduleList(w, "")
+}
+
+func (s *server) handleAdminRecurringScheduleCreate(w http.ResponseWriter, r *http.Request) {
+	userID, err := strconv.ParseUint(r.FormValue("user_id"), 10, 64)
+	if err != nil || userID == 0 {
+		s.renderRecurringScheduleList(w, "Choose a person first.")
+		return
+	}
+	schedule, err := recurringAccessScheduleFromSpec(ExternalRecurringAccessSchedule{
+		DaysOfWeek: r.Form["days_of_week"],
+		StartTime:  r.FormValue("start_time"),
+		EndTime:    r.FormValue("end_time"),
+		FromDate:   r.FormValue("from_date"),
+		ToDate:     r.FormValue("to_date"),
+		TimeZone:   r.FormValue("time_zone"),
+	})
+	if err != nil {
+		s.renderRecurringScheduleList(w, "Check the weekdays, times, date range, and IANA time zone.")
+		return
+	}
+	if err := s.store.CreateManualRecurringAccessSchedule(uint(userID), schedule); err != nil {
+		switch {
+		case errors.Is(err, ErrNotFound):
+			s.renderRecurringScheduleList(w, "That person could not be found.")
+		case errors.Is(err, ErrInactiveUser):
+			s.renderRecurringScheduleList(w, "Activate this person before adding a recurring schedule.")
+		case errors.Is(err, ErrInvalidRecurringAccessSchedule):
+			s.renderRecurringScheduleList(w, "Check the weekdays, times, date range, and IANA time zone.")
+		default:
+			s.logger.Error("create manual recurring access schedule", "err", err)
+			s.renderRecurringScheduleList(w, "Could not save the recurring schedule.")
+		}
+		return
+	}
+	w.Header().Set("HX-Trigger", "recurring-schedule-created")
+	s.renderRecurringScheduleList(w, "")
+}
+
+func (s *server) handleAdminRecurringScheduleRevoke(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseUint(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id == 0 {
+		http.Error(w, "bad recurring schedule id", http.StatusBadRequest)
+		return
+	}
+	if err := s.store.RevokeRecurringAccessSchedule(uint(id), time.Now().UTC()); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			s.renderRecurringScheduleList(w, "That schedule could not be found or was already removed.")
+			return
+		}
+		s.logger.Error("revoke recurring access schedule", "err", err)
+		s.renderRecurringScheduleList(w, "Could not remove the recurring schedule.")
+		return
+	}
+	s.renderRecurringScheduleList(w, "")
+}
+
 func (s *server) renderAccessGrantList(w http.ResponseWriter, errMsg string) {
 	grants, err := s.store.ListVisibleAccessGrants(time.Now().UTC())
 	if err != nil {
@@ -131,6 +190,23 @@ func (s *server) renderAccessGrantList(w http.ResponseWriter, errMsg string) {
 	}
 	if err := s.tmpl.Fragment(w, "access-grant-list", data); err != nil {
 		s.logger.Error("render access grant list", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+	}
+}
+
+func (s *server) renderRecurringScheduleList(w http.ResponseWriter, errMsg string) {
+	schedules, err := s.store.ListVisibleRecurringAccessSchedules(time.Now().UTC())
+	if err != nil {
+		s.logger.Error("list recurring access schedules", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	data := map[string]any{"Schedules": schedules}
+	if errMsg != "" {
+		data["Error"] = errMsg
+	}
+	if err := s.tmpl.Fragment(w, "recurring-access-schedule-list", data); err != nil {
+		s.logger.Error("render recurring access schedule list", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 	}
 }
@@ -163,10 +239,11 @@ func (s *server) RequireExternalAPIToken(next http.Handler) http.Handler {
 
 func (s *server) handleExternalAccessGrantSetPut(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Source   string                  `json:"source"`
-		ScopeRef string                  `json:"scope_ref"`
-		Revision uint64                  `json:"revision"`
-		Grants   *[]ExternalAccessGrant `json:"grants"`
+		Source             string                            `json:"source"`
+		ScopeRef           string                            `json:"scope_ref"`
+		Revision           uint64                            `json:"revision"`
+		Grants             *[]ExternalAccessGrant            `json:"grants"`
+		RecurringSchedules []ExternalRecurringAccessSchedule `json:"recurring_schedules"`
 	}
 	if err := decodeJSONBody(w, r, &body, maxExternalSnapshotBytes); err != nil {
 		var tooLarge *http.MaxBytesError
@@ -182,10 +259,11 @@ func (s *server) handleExternalAccessGrantSetPut(w http.ResponseWriter, r *http.
 		return
 	}
 	req := ExternalAccessGrantSetRequest{
-		Source:   body.Source,
-		ScopeRef: body.ScopeRef,
-		Revision: body.Revision,
-		Grants:   *body.Grants,
+		Source:             body.Source,
+		ScopeRef:           body.ScopeRef,
+		Revision:           body.Revision,
+		Grants:             *body.Grants,
+		RecurringSchedules: body.RecurringSchedules,
 	}
 	if err := normalizeAndValidateExternalSet(&req); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "invalid_snapshot", err.Error())
@@ -211,6 +289,8 @@ func (s *server) handleExternalAccessGrantSetPut(w http.ResponseWriter, r *http.
 			writeAPIError(w, http.StatusBadRequest, "duplicate_external_ref", "external_ref values must be unique within the snapshot")
 		case errors.Is(err, ErrInvalidWindow):
 			writeAPIError(w, http.StatusBadRequest, "invalid_time_window", "each end time must be later than its start time")
+		case errors.Is(err, ErrInvalidRecurringAccessSchedule):
+			writeAPIError(w, http.StatusBadRequest, "invalid_recurring_schedule", err.Error())
 		case errors.Is(err, ErrStaleRevision):
 			writeAPIError(w, http.StatusConflict, "stale_revision", "a newer snapshot has already been applied")
 		case errors.Is(err, ErrRevisionConflict):
@@ -256,8 +336,8 @@ func normalizeAndValidateExternalSet(req *ExternalAccessGrantSetRequest) error {
 	if req.Revision == 0 {
 		return errors.New("revision must be greater than zero")
 	}
-	if len(req.Grants) > maxExternalSnapshotGrants {
-		return fmt.Errorf("snapshot cannot contain more than %d grants", maxExternalSnapshotGrants)
+	if len(req.Grants)+len(req.RecurringSchedules) > maxExternalSnapshotEntries {
+		return fmt.Errorf("snapshot cannot contain more than %d access entries", maxExternalSnapshotEntries)
 	}
 
 	seen := make(map[string]struct{}, len(req.Grants))
@@ -286,11 +366,37 @@ func normalizeAndValidateExternalSet(req *ExternalAccessGrantSetRequest) error {
 		grant.ValidFrom = grant.ValidFrom.UTC()
 		grant.ValidUntil = grant.ValidUntil.UTC()
 	}
+	for i := range req.RecurringSchedules {
+		schedule := &req.RecurringSchedules[i]
+		schedule.ExternalRef = strings.TrimSpace(schedule.ExternalRef)
+		if schedule.ExternalRef == "" || len(schedule.ExternalRef) > 256 {
+			return fmt.Errorf("recurring_schedules[%d].external_ref is required and must be at most 256 characters", i)
+		}
+		if _, exists := seen[schedule.ExternalRef]; exists {
+			return ErrDuplicate
+		}
+		seen[schedule.ExternalRef] = struct{}{}
+
+		schedule.Email = normalizeEmail(schedule.Email)
+		if len(schedule.Email) > 254 {
+			return fmt.Errorf("recurring_schedules[%d].email must be at most 254 characters", i)
+		}
+		parsed, err := mail.ParseAddress(schedule.Email)
+		if err != nil || parsed.Address != schedule.Email || schedule.Email == "" {
+			return fmt.Errorf("recurring_schedules[%d].email must be a valid email address", i)
+		}
+		if _, err := normalizeExternalRecurringSchedule(schedule); err != nil {
+			return fmt.Errorf("recurring_schedules[%d]: %w", i, err)
+		}
+	}
 
 	// Stable ordering makes retries with the same revision idempotent even if the
 	// sending system serializes the list in a different order.
 	sort.Slice(req.Grants, func(i, j int) bool {
 		return req.Grants[i].ExternalRef < req.Grants[j].ExternalRef
+	})
+	sort.Slice(req.RecurringSchedules, func(i, j int) bool {
+		return req.RecurringSchedules[i].ExternalRef < req.RecurringSchedules[j].ExternalRef
 	})
 	return nil
 }

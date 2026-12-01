@@ -156,14 +156,26 @@ RFC 3339 timestamps with an explicit timezone. The end of a window is exclusive.
 When registering a user, admins can choose always-allowed or scheduled-only
 access; always-allowed is selected by default.
 
+Admins can also add weekly recurring schedules. Each schedule selects weekdays,
+local start/end times, an IANA time zone, and inclusive `from_date`/`to_date`
+dates. The `to_date` is the last date on which a weekly window may start. An end
+time earlier than its start time means the window continues into the next local
+day. Start times are inclusive and end times are exclusive. Schedule evaluation
+uses the selected time zone's wall clock and its daylight-saving rules. A
+repeated fall-back clock interval applies in both occurrences; a spring-forward
+interval begins at the first valid local time that falls within it.
+
 ### External API
 
 `PUT /api/v1/access-grant-sets` replaces the complete desired list for one
 generic source/scope pair. It is intended for systems that may retry or miss
 updates: each `source`/`scope_ref` pair has a monotonically increasing
-`revision`, and an omitted entry is revoked. The full update is validated and
-applied atomically. All emails must match active, existing users; this API does
-not create people or accounts.
+`revision`, and an omitted one-off grant or recurring schedule is revoked. The
+full update is validated and applied atomically. All emails must match active,
+existing users; this API does not create people or accounts. Existing clients
+can omit `recurring_schedules` when sending only one-off grants. The `grants`
+array remains required; use an empty array for a snapshot containing only
+recurring schedules.
 The API does not change a person's always-allowed setting. The response calls
 out users who already have always-allowed access.
 The sending system should retry until it receives a successful response and
@@ -185,6 +197,18 @@ curl -X PUT http://localhost:8080/api/v1/access-grant-sets \
         "valid_from": "2026-11-10T17:00:00+01:00",
         "valid_until": "2026-11-10T22:00:00+01:00"
       }
+    ],
+    "recurring_schedules": [
+      {
+        "external_ref": "weekly-access-789",
+        "email": "person@example.com",
+        "days_of_week": ["monday", "wednesday", "friday"],
+        "start_time": "09:00",
+        "end_time": "17:00",
+        "from_date": "2026-11-01",
+        "to_date": "2026-12-31",
+        "time_zone": "Europe/Budapest"
+      }
     ]
   }'
 ```
@@ -194,7 +218,9 @@ different content or sending an older revision returns `409 Conflict`. To
 remove every entry in a scope, send a newer revision with an empty `grants`
 array. Read the last applied state with
 `GET /api/v1/access-grant-sets?source=booking-system&scope_ref=access-list-123`,
-using the same bearer header. A successful retry reports
+using the same bearer header; the response includes both `grants` and
+`recurring_schedules`. Recurring entries use full English weekday names, `HH:MM`
+local times, and an IANA time-zone name. A successful retry reports
 `"revision_advanced": false`; this does not prevent the server from reconciling
 the snapshot again.
 

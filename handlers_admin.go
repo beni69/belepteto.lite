@@ -101,13 +101,20 @@ func (s *server) renderUserCreateResult(w http.ResponseWriter, success, errorMes
 
 func (s *server) handleAdminAccessGrantUsers(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	targetID := r.URL.Query().Get("target")
+	if targetID != "recurring-schedule-user-select" {
+		targetID = "grant-user-select"
+	}
 	users, err := s.store.ListUsers()
 	if err != nil {
 		s.logger.Error("list people for access-grant selector", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	if err := s.tmpl.Fragment(w, "admin-access-grant-users", map[string]any{"Users": users}); err != nil {
+	if err := s.tmpl.Fragment(w, "admin-access-grant-users", map[string]any{
+		"Users":    users,
+		"TargetID": targetID,
+	}); err != nil {
 		s.logger.Error("render access-grant user selector", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 	}

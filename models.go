@@ -58,6 +58,29 @@ type AccessGrant struct {
 	UpdatedAt time.Time
 }
 
+// RecurringAccessSchedule grants access during a weekly local-time window on
+// selected start days, bounded by an inclusive date range.
+type RecurringAccessSchedule struct {
+	ID     uint `gorm:"primaryKey"`
+	UserID uint `gorm:"not null;index:idx_recurring_access_user,priority:1"`
+
+	WeekdayMask int    `gorm:"not null"`
+	StartMinute int    `gorm:"not null"`
+	EndMinute   int    `gorm:"not null"`
+	FromDate    string `gorm:"not null"`
+	ToDate      string `gorm:"not null"`
+	TimeZone    string `gorm:"not null"`
+
+	RevokedAt *time.Time `gorm:"index:idx_recurring_access_user,priority:2"`
+
+	ExternalSource *string `gorm:"uniqueIndex:idx_recurring_access_external,priority:1;index:idx_recurring_access_scope,priority:1"`
+	ScopeRef       *string `gorm:"uniqueIndex:idx_recurring_access_external,priority:2;index:idx_recurring_access_scope,priority:2"`
+	ExternalRef    *string `gorm:"uniqueIndex:idx_recurring_access_external,priority:3"`
+
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 // AccessGrantSync stores the last accepted version of an external source's
 // desired state for one opaque scope. It makes retries idempotent and prevents
 // an older snapshot from overwriting a newer one.

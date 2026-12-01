@@ -1,5 +1,5 @@
 {{define "admin-access-grant-users"}}
-<div id="grant-user-select" class="grant-user-select" hx-get="/htmx/admin/access-grant-users"
+<div id="{{.TargetID}}" class="grant-user-select" hx-get="/htmx/admin/access-grant-users?target={{.TargetID}}"
      hx-trigger="user-created from:body, user-updated from:body" hx-swap="outerHTML" hx-sync="this:replace">
   <label>
     Person
