@@ -80,8 +80,10 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 			r.Use(s.RequireAdmin)
 			r.Get("/admin", s.handleAdmin)
 
+			r.Post("/htmx/admin/card-permission-defaults", s.handleAdminCardPermissionPolicyUpdate)
 			r.Get("/htmx/admin/users", s.handleAdminUserList)
 			r.Post("/htmx/admin/users", s.handleAdminUserCreate)
+			r.Post("/htmx/admin/users/{id}/card-permissions", s.handleAdminUserCardPermissionUpdate)
 			r.Get("/htmx/admin/access-grant-users", s.handleAdminAccessGrantUsers)
 			r.Post("/htmx/admin/users/{id}/activate", s.handleAdminUserActivate)
 			r.Post("/htmx/admin/users/{id}/deactivate", s.handleAdminUserDeactivate)
@@ -108,10 +110,16 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 func (s *server) handleHome(w http.ResponseWriter, r *http.Request) {
 	u := userFromContext(r.Context())
 	canOpenDoor := s.canOpenDoorForPage(u)
+	cardPermissions, err := s.store.CardSelfServicePermissions(u.ID)
+	if err != nil {
+		s.logger.Error("load card self-service permissions", "user", u.ID, "err", err)
+		cardPermissions = CardSelfServicePermissions{}
+	}
 	s.render(w, "home", map[string]any{
-		"IsAdmin":     u.Admin,
-		"Account":     accountViewForUser(u),
-		"CanOpenDoor": canOpenDoor,
+		"IsAdmin":         u.Admin,
+		"Account":         accountViewForUser(u),
+		"CanOpenDoor":     canOpenDoor,
+		"CardPermissions": cardPermissions,
 	})
 }
 
@@ -123,10 +131,17 @@ func (s *server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	cardPermissionPolicy, err := s.store.GetCardPermissionPolicy()
+	if err != nil {
+		s.logger.Error("load card permission policy", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
 	s.render(w, "admin", map[string]any{
-		"IsAdmin":     u.Admin,
-		"CanOpenDoor": s.canOpenDoorForPage(u),
-		"Users":       users,
+		"IsAdmin":              u.Admin,
+		"CanOpenDoor":          s.canOpenDoorForPage(u),
+		"Users":                users,
+		"CardPermissionPolicy": cardPermissionPolicy,
 	})
 }
 

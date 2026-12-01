@@ -264,6 +264,98 @@ body.app-shell {
   border-radius: 0.75rem;
 }
 
+.card-permission-policy-panel > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.card-permission-policy-panel > summary::-webkit-details-marker {
+  display: none;
+}
+
+.card-permission-policy-panel > summary::after {
+  margin-left: auto;
+  color: var(--pico-muted-color);
+  content: "+";
+  font-size: 1.25rem;
+  font-weight: 400;
+}
+
+.card-permission-policy-panel[open] > summary::after {
+  content: "−";
+}
+
+.card-permission-policy-panel > summary:focus-visible {
+  outline: 0.2rem solid var(--pico-primary-focus);
+  outline-offset: 0.2rem;
+}
+
+.card-permission-groups,
+.admin-card-permission-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.card-permission-groups .permission-fieldset {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.admin-card-permission-manager {
+  min-width: 0;
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--pico-muted-border-color);
+}
+
+.admin-card-permission-manager summary {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.45rem 0.25rem;
+  border-radius: 0.55rem;
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+
+.admin-card-permission-manager summary::-webkit-details-marker {
+  display: none;
+}
+
+.admin-card-permission-manager summary::after {
+  margin-left: auto;
+  color: var(--pico-muted-color);
+  content: "+";
+  font-size: 1.25rem;
+  font-weight: 400;
+}
+
+.admin-card-permission-manager[open] summary::after {
+  content: "−";
+}
+
+.admin-card-permission-fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 0.5rem;
+}
+
+.admin-card-permission-fields > label {
+  min-width: 0;
+  margin: 0;
+}
+
+.admin-card-permission-fields small {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--pico-muted-color);
+}
+
+.admin-card-permission-form > button {
+  justify-self: start;
+}
+
 .toggle-row {
   display: flex;
   align-items: center;
@@ -844,6 +936,11 @@ body.app-shell {
 }
 
 @media (max-width: 60rem) {
+  .card-permission-groups,
+  .admin-card-permission-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .grant-layout {
     grid-template-columns: minmax(0, 1fr);
   }

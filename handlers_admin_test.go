@@ -156,6 +156,195 @@ func TestAdminCreateAdminUser(t *testing.T) {
 	}
 }
 
+func TestAdminConfiguresCardDefaultsAndPerUserOverrides(t *testing.T) {
+	srv, store := authTestServer(t)
+	seedUser(t, store, "admin@example.com", "pw", true)
+	user := seedUser(t, store, "user@example.com", "pw", false)
+	card := seedCard(t, store, user.ID, "aa:bb:cc:51", "initial")
+	admin := login(t, srv, "admin@example.com", "pw")
+	client := login(t, srv, "user@example.com", "pw")
+
+	resp, err := admin.Get(srv.URL + "/admin")
+	if err != nil {
+		t.Fatalf("get admin page: %v", err)
+	}
+	page, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(page), "Admins") || !strings.Contains(string(page), "Other users") || !strings.Contains(string(page), "Maximum active cards per account") {
+		t.Fatalf("admin page missing card permission defaults: %s", page)
+	}
+
+	resp, err = admin.PostForm(srv.URL+"/htmx/admin/card-permission-defaults", url.Values{
+		"admin_create":       {"on"},
+		"admin_manage":       {"on"},
+		"admin_delete":       {"on"},
+		"max_cards_per_user": {"2"},
+	})
+	if err != nil {
+		t.Fatalf("save role card defaults: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "Default card permissions saved") {
+		t.Fatalf("save defaults response = %d/%s", resp.StatusCode, body)
+	}
+	if got := resp.Header.Get("HX-Trigger"); got != "card-permissions-updated" {
+		t.Errorf("default update HX-Trigger = %q, want card-permissions-updated", got)
+	}
+
+	permissions, err := store.CardSelfServicePermissions(user.ID)
+	if err != nil {
+		t.Fatalf("load defaulted user permissions: %v", err)
+	}
+	if permissions.CanCreateOwnCards || permissions.CanManageOwnCards || permissions.CanDeleteOwnCards || permissions.MaxCardsPerUser != 2 {
+		t.Fatalf("unexpected user permissions from defaults: %+v", permissions)
+	}
+
+	resp, err = admin.Get(srv.URL + "/htmx/admin/users")
+	if err != nil {
+		t.Fatalf("load user list: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(body), "Self-service card permissions") || !strings.Contains(string(body), "Effective now: Blocked") {
+		t.Fatalf("user row missing effective permission controls: %s", body)
+	}
+
+	resp, err = client.Post(srv.URL+"/htmx/cards/pair", "", nil)
+	if err != nil {
+		t.Fatalf("attempt card pairing while disabled: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "Card self-service is disabled") {
+		t.Fatalf("disabled pairing response = %d/%s", resp.StatusCode, body)
+	}
+	resp, err = client.PostForm(fmt.Sprintf("%s/htmx/cards/%d/relabel", srv.URL, card.ID), url.Values{"label": {"blocked"}})
+	if err != nil {
+		t.Fatalf("attempt card relabel while disabled: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("disabled relabel status = %d, want 403", resp.StatusCode)
+	}
+	deleteReq, _ := http.NewRequest(http.MethodDelete, fmt.Sprintf("%s/htmx/cards/%d", srv.URL, card.ID), nil)
+	resp, err = client.Do(deleteReq)
+	if err != nil {
+		t.Fatalf("attempt card removal while disabled: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("disabled delete status = %d, want 403", resp.StatusCode)
+	}
+
+	// Admin controls remain available even while user self-service is denied.
+	resp, err = admin.PostForm(fmt.Sprintf("%s/htmx/admin/users/%d/cards/%d/relabel", srv.URL, user.ID, card.ID), url.Values{"label": {"admin label"}})
+	if err != nil {
+		t.Fatalf("admin relabel with user permissions disabled: %v", err)
+	}
+	resp.Body.Close()
+	updated, err := store.CardsByUser(user.ID)
+	if err != nil || len(updated) != 1 || updated[0].Label != "admin label" {
+		t.Fatalf("admin card management was restricted: cards=%+v err=%v", updated, err)
+	}
+
+	resp, err = admin.PostForm(fmt.Sprintf("%s/htmx/admin/users/%d/card-permissions", srv.URL, user.ID), url.Values{
+		"create": {"allow"},
+		"manage": {"allow"},
+		"delete": {"allow"},
+	})
+	if err != nil {
+		t.Fatalf("set per-user card overrides: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "Effective now: Allowed") {
+		t.Fatalf("per-user override response = %d/%s", resp.StatusCode, body)
+	}
+	permissions, err = store.CardSelfServicePermissions(user.ID)
+	if err != nil || !permissions.CanCreateOwnCards || !permissions.CanManageOwnCards || !permissions.CanDeleteOwnCards {
+		t.Fatalf("per-user allow overrides not applied: permissions=%+v err=%v", permissions, err)
+	}
+	if err := store.CreatePairedCard(user.ID, "aa:bb:cc:52", false); err != nil {
+		t.Fatalf("self-service pairing with per-user create override: %v", err)
+	}
+
+	resp, err = client.PostForm(fmt.Sprintf("%s/htmx/cards/%d/relabel", srv.URL, card.ID), url.Values{"label": {"user label"}})
+	if err != nil {
+		t.Fatalf("relabel with per-user override: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("relabel with override status = %d, want 200", resp.StatusCode)
+	}
+	deleteReq, _ = http.NewRequest(http.MethodDelete, fmt.Sprintf("%s/htmx/cards/%d", srv.URL, card.ID), nil)
+	resp, err = client.Do(deleteReq)
+	if err != nil {
+		t.Fatalf("delete with per-user override: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete with override status = %d, want 200", resp.StatusCode)
+	}
+
+	resp, err = admin.PostForm(fmt.Sprintf("%s/htmx/admin/users/%d/card-permissions", srv.URL, user.ID), url.Values{
+		"create": {"inherit"},
+		"manage": {"inherit"},
+		"delete": {"inherit"},
+	})
+	if err != nil {
+		t.Fatalf("restore inherited card defaults: %v", err)
+	}
+	resp.Body.Close()
+	permissions, err = store.CardSelfServicePermissions(user.ID)
+	if err != nil || permissions.CanCreateOwnCards || permissions.CanManageOwnCards || permissions.CanDeleteOwnCards {
+		t.Fatalf("inherit did not restore role defaults: permissions=%+v err=%v", permissions, err)
+	}
+}
+
+func TestAdminFlagsOverLimitUsersWithoutChangingCards(t *testing.T) {
+	srv, store := authTestServer(t)
+	seedUser(t, store, "admin@example.com", "pw", true)
+	user := seedUser(t, store, "user@example.com", "pw", false)
+	seedCard(t, store, user.ID, "aa:bb:cc:61", "first")
+	seedCard(t, store, user.ID, "aa:bb:cc:62", "second")
+	policy, err := store.GetCardPermissionPolicy()
+	if err != nil {
+		t.Fatalf("load card permission policy: %v", err)
+	}
+	policy.MaxCardsPerUser = 1
+	if err := store.SaveCardPermissionPolicy(policy); err != nil {
+		t.Fatalf("set card limit: %v", err)
+	}
+	admin := login(t, srv, "admin@example.com", "pw")
+
+	resp, err := admin.Get(srv.URL + "/htmx/admin/users")
+	if err != nil {
+		t.Fatalf("load admin user list: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "Over card limit 2/1") {
+		t.Fatalf("over-limit user row = %d/%s", resp.StatusCode, body)
+	}
+	if strings.Contains(string(body), fmt.Sprintf(`hx-post="/htmx/admin/users/%d/pair"`, user.ID)) {
+		t.Error("admin pair control should be hidden for an account at its card limit")
+	}
+	resp, err = admin.Post(srv.URL+fmt.Sprintf("/htmx/admin/users/%d/pair", user.ID), "", nil)
+	if err != nil {
+		t.Fatalf("attempt admin pairing over limit: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "active-card limit") {
+		t.Fatalf("admin pairing over limit response = %d/%s", resp.StatusCode, body)
+	}
+	cards, err := store.CardsByUser(user.ID)
+	if err != nil || len(cards) != 2 || !cards[0].Active || !cards[1].Active {
+		t.Fatalf("setting a card limit altered existing cards: cards=%+v err=%v", cards, err)
+	}
+}
+
 func TestAdminEndpointsForbiddenForNonAdmin(t *testing.T) {
 	srv, store := authTestServer(t)
 	seedUser(t, store, "user@example.com", "pw", false)
@@ -171,6 +360,28 @@ func TestAdminEndpointsForbiddenForNonAdmin(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("non-admin create: status = %d, want 403", resp.StatusCode)
+	}
+	resp, err = user.PostForm(srv.URL+"/htmx/admin/card-permission-defaults", url.Values{
+		"max_cards_per_user": {"1"},
+	})
+	if err != nil {
+		t.Fatalf("post card permission defaults: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("non-admin card permission update: status = %d, want 403", resp.StatusCode)
+	}
+	resp, err = user.PostForm(srv.URL+"/htmx/admin/users/1/card-permissions", url.Values{
+		"create": {"allow"},
+		"manage": {"allow"},
+		"delete": {"allow"},
+	})
+	if err != nil {
+		t.Fatalf("post per-user card permission overrides: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("non-admin per-user card permission update: status = %d, want 403", resp.StatusCode)
 	}
 }
 

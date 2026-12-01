@@ -6,10 +6,14 @@
   </div>
 {{else if eq .State "paired"}}
   <p class="status-message status-success" role="status"><svg class="icon" aria-hidden="true"><use href="#icon-check-circle"></use></svg>{{.Message}}</p>
-  <button type="button" class="secondary outline button-with-icon button-compact"
-          hx-post="/htmx/admin/users/{{.UserID}}/pair"
-          hx-target="#admin-pair-{{.UserID}}"
-          hx-swap="innerHTML"><svg class="icon" aria-hidden="true"><use href="#icon-card-plus"></use></svg><span>Pair another card</span></button>
+  {{if .CardPermissions.CardLimitReached}}
+    <p class="status-message status-neutral" role="status">The active-card limit has been reached. Unpair an active card before adding another.</p>
+  {{else}}
+    <button type="button" class="secondary outline button-with-icon button-compact"
+            hx-post="/htmx/admin/users/{{.UserID}}/pair"
+            hx-target="#admin-pair-{{.UserID}}"
+            hx-swap="innerHTML"><svg class="icon" aria-hidden="true"><use href="#icon-card-plus"></use></svg><span>Pair another card</span></button>
+  {{end}}
   <div hx-get="/htmx/admin/users/{{.UserID}}/cards" hx-target="#admin-user-cards-{{.UserID}}"
        hx-swap="outerHTML" hx-trigger="load"></div>
 {{else if eq .State "busy"}}
@@ -23,6 +27,14 @@
           hx-post="/htmx/admin/users/{{.UserID}}/pair"
           hx-target="#admin-pair-{{.UserID}}"
           hx-swap="innerHTML"><svg class="icon" aria-hidden="true"><use href="#icon-card-plus"></use></svg><span>Pair card</span></button>
+{{else if eq .State "permission-denied"}}
+  <p class="status-message status-error" role="alert"><svg class="icon" aria-hidden="true"><use href="#icon-x-circle"></use></svg>{{.Message}}</p>
+{{else if eq .State "limit-reached"}}
+  <p class="status-message status-error" role="alert"><svg class="icon" aria-hidden="true"><use href="#icon-x-circle"></use></svg>{{.Message}}</p>
+  <button type="button" class="secondary outline button-with-icon button-compact"
+          hx-post="/htmx/admin/users/{{.UserID}}/pair"
+          hx-target="#admin-pair-{{.UserID}}"
+          hx-swap="innerHTML"><svg class="icon" aria-hidden="true"><use href="#icon-card-plus"></use></svg><span>Try again</span></button>
 {{else}}
   {{/* timeout, duplicate, error */}}
   <p class="status-message status-error" role="alert"><svg class="icon" aria-hidden="true"><use href="#icon-x-circle"></use></svg>{{.Message}}</p>

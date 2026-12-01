@@ -3,18 +3,21 @@ package main
 import "time"
 
 type User struct {
-	ID              uint    `gorm:"primaryKey"`
-	Email           string  `gorm:"uniqueIndex;not null"`
-	PasswordHash    string  `gorm:"not null"`
-	OIDCIssuer      *string `gorm:"column:oidc_issuer;uniqueIndex:idx_users_oidc_identity,priority:1"`
-	OIDCSubject     *string `gorm:"column:oidc_subject;uniqueIndex:idx_users_oidc_identity,priority:2"`
-	Admin           bool    `gorm:"not null;default:false"`
-	Active          bool    `gorm:"not null;default:true"`
-	PermanentAccess bool    `gorm:"not null;default:true"`
-	CreatedAt       time.Time
-	Cards           []Card        `gorm:"constraint:OnDelete:CASCADE"`
-	Sessions        []Session     `gorm:"constraint:OnDelete:CASCADE"`
-	AccessGrants    []AccessGrant `gorm:"constraint:OnDelete:CASCADE"`
+	ID                 uint    `gorm:"primaryKey"`
+	Email              string  `gorm:"uniqueIndex;not null"`
+	PasswordHash       string  `gorm:"not null"`
+	OIDCIssuer         *string `gorm:"column:oidc_issuer;uniqueIndex:idx_users_oidc_identity,priority:1"`
+	OIDCSubject        *string `gorm:"column:oidc_subject;uniqueIndex:idx_users_oidc_identity,priority:2"`
+	Admin              bool    `gorm:"not null;default:false"`
+	Active             bool    `gorm:"not null;default:true"`
+	PermanentAccess    bool    `gorm:"not null;default:true"`
+	CardCreateOverride *bool   `gorm:"column:card_create_override"`
+	CardManageOverride *bool   `gorm:"column:card_manage_override"`
+	CardDeleteOverride *bool   `gorm:"column:card_delete_override"`
+	CreatedAt          time.Time
+	Cards              []Card        `gorm:"constraint:OnDelete:CASCADE"`
+	Sessions           []Session     `gorm:"constraint:OnDelete:CASCADE"`
+	AccessGrants       []AccessGrant `gorm:"constraint:OnDelete:CASCADE"`
 }
 
 type Session struct {
@@ -37,6 +40,22 @@ type Card struct {
 	Label         string
 	Active        bool `gorm:"not null;default:true"`
 	CreatedAt     time.Time
+}
+
+// CardPermissionPolicy stores the role-based self-service defaults and the
+// optional per-account active-card limit. Per-user overrides live on User.
+type CardPermissionPolicy struct {
+	ID uint `gorm:"primaryKey"`
+
+	AdminCanCreateOwnCards bool `gorm:"not null"`
+	AdminCanManageOwnCards bool `gorm:"not null"`
+	AdminCanDeleteOwnCards bool `gorm:"not null"`
+	UserCanCreateOwnCards  bool `gorm:"not null"`
+	UserCanManageOwnCards  bool `gorm:"not null"`
+	UserCanDeleteOwnCards  bool `gorm:"not null"`
+	MaxCardsPerUser        int  `gorm:"not null;default:0"`
+
+	UpdatedAt time.Time
 }
 
 // AccessGrant allows a user to enter during one half-open time interval:

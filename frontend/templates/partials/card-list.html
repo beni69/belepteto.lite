@@ -5,6 +5,9 @@
     <h2>Your cards</h2>
   </header>
   {{if .Error}}<p class="notice-error" role="alert">{{.Error}}</p>{{end}}
+  {{if .CardPermissions.OverLimit}}
+    <p class="notice-error" role="status">This account has {{.CardPermissions.ActiveCardCount}} active cards, above the configured limit of {{.CardPermissions.MaxCardsPerUser}}. An administrator must remove the excess cards; existing cards remain active.</p>
+  {{end}}
   {{if .Cards}}
     <ul class="card-row-list">
       {{range .Cards}}
@@ -16,19 +19,22 @@
               <code>{{.CardUIDPrefix}}</code>
             </div>
           </div>
-          <form class="card-label-form" hx-post="/htmx/cards/{{.ID}}/relabel" hx-target="#card-list" hx-swap="outerHTML">
-            <label class="visually-hidden" for="card-label-{{.ID}}">Label for card {{.CardUIDPrefix}}</label>
-            <input id="card-label-{{.ID}}" type="text" name="label" value="{{.Label}}" placeholder="Add a label"
-                   aria-label="Label for card {{.CardUIDPrefix}}"
-                   hx-trigger="change">
-          </form>
-          <button type="button" class="secondary outline button-danger button-with-icon button-compact"
-                  hx-delete="/htmx/cards/{{.ID}}"
-                  hx-target="#card-list"
-                  hx-swap="outerHTML"
-                  hx-confirm="Remove this card?">
-            <svg class="icon" aria-hidden="true"><use href="#icon-trash"></use></svg><span>Remove</span>
-          </button>
+          {{if .CanManage}}
+            <form class="card-label-form" hx-post="/htmx/cards/{{.ID}}/relabel" hx-target="#card-list" hx-swap="outerHTML">
+              <label class="visually-hidden" for="card-label-{{.ID}}">Label for card {{.CardUIDPrefix}}</label>
+              <input id="card-label-{{.ID}}" type="text" name="label" value="{{.Label}}" placeholder="Add a label"
+                     aria-label="Label for card {{.CardUIDPrefix}}" hx-trigger="change">
+            </form>
+          {{else}}
+            <div class="card-label-readonly">{{if .Label}}{{.Label}}{{else}}No label{{end}}</div>
+          {{end}}
+          {{if .CanDelete}}
+            <button type="button" class="secondary outline button-danger button-with-icon button-compact"
+                    hx-delete="/htmx/cards/{{.ID}}" hx-target="#card-list" hx-swap="outerHTML"
+                    hx-confirm="Remove this card?">
+              <svg class="icon" aria-hidden="true"><use href="#icon-trash"></use></svg><span>Remove</span>
+            </button>
+          {{end}}
         </li>
       {{end}}
     </ul>

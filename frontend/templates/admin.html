@@ -42,7 +42,39 @@
     <div id="user-create-result" class="user-create-result" aria-live="polite"></div>
   </article>
 
-  <section id="user-list" class="panel list-panel user-list-panel" hx-get="/htmx/admin/users" hx-trigger="load, user-created from:body" hx-swap="outerHTML" hx-sync="this:replace">
+  <details class="panel card-permission-policy-panel">
+    <summary class="panel-header">
+      <span class="panel-header-icon"><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg></span>
+      <h2>Default card self-service permissions</h2>
+    </summary>
+    <p class="panel-description">These defaults apply by role unless an individual user has an override. Admins can always manage cards for any account.</p>
+    <form class="form-stack card-permission-policy-form"
+          hx-post="/htmx/admin/card-permission-defaults" hx-target="#card-permission-result" hx-swap="innerHTML">
+      <div class="card-permission-groups">
+        <fieldset class="permission-fieldset">
+          <legend>Admins</legend>
+          <label class="toggle-row"><input type="checkbox" name="admin_create" role="switch" {{if .CardPermissionPolicy.AdminCanCreateOwnCards}}checked{{end}}>Create / pair own cards</label>
+          <label class="toggle-row"><input type="checkbox" name="admin_manage" role="switch" {{if .CardPermissionPolicy.AdminCanManageOwnCards}}checked{{end}}>Manage / relabel own cards</label>
+          <label class="toggle-row"><input type="checkbox" name="admin_delete" role="switch" {{if .CardPermissionPolicy.AdminCanDeleteOwnCards}}checked{{end}}>Delete / unpair own cards</label>
+        </fieldset>
+        <fieldset class="permission-fieldset">
+          <legend>Other users</legend>
+          <label class="toggle-row"><input type="checkbox" name="user_create" role="switch" {{if .CardPermissionPolicy.UserCanCreateOwnCards}}checked{{end}}>Create / pair own cards</label>
+          <label class="toggle-row"><input type="checkbox" name="user_manage" role="switch" {{if .CardPermissionPolicy.UserCanManageOwnCards}}checked{{end}}>Manage / relabel own cards</label>
+          <label class="toggle-row"><input type="checkbox" name="user_delete" role="switch" {{if .CardPermissionPolicy.UserCanDeleteOwnCards}}checked{{end}}>Delete / unpair own cards</label>
+        </fieldset>
+      </div>
+      <label>
+        Maximum active cards per account
+        <input type="number" name="max_cards_per_user" min="0" step="1" value="{{.CardPermissionPolicy.MaxCardsPerUser}}" required>
+      </label>
+      <small class="field-note">Set to 0 for no limit. New assignments are blocked at the limit for both users and admins. Existing cards are never removed automatically; over-limit accounts are flagged for admin cleanup.</small>
+      <button type="submit" class="button-with-icon"><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span>Save card defaults</span></button>
+    </form>
+    <div id="card-permission-result" aria-live="polite"></div>
+  </details>
+
+  <section id="user-list" class="panel list-panel user-list-panel" hx-get="/htmx/admin/users" hx-trigger="load, user-created from:body, user-updated from:body, card-permissions-updated from:body" hx-swap="outerHTML" hx-sync="this:replace">
     <header class="panel-header">
       <span class="panel-header-icon"><svg class="icon" aria-hidden="true"><use href="#icon-users"></use></svg></span>
       <h2>People</h2>
