@@ -16,6 +16,7 @@ type adminUserView struct {
 	Admin           bool
 	Active          bool
 	PermanentAccess bool
+	CanChangeAdmin  bool
 	CardsExpanded   bool
 	Cards           []adminCardView
 }
@@ -47,7 +48,7 @@ func adminUserViewFor(user User) adminUserView {
 
 func (s *server) handleAdminUserList(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	s.renderUserList(w, "")
+	s.renderUserList(w, r, "")
 }
 
 func (s *server) handleAdminUserCreate(w http.ResponseWriter, r *http.Request) {
@@ -118,6 +119,40 @@ func (s *server) handleAdminUserDeactivate(w http.ResponseWriter, r *http.Reques
 
 func (s *server) handleAdminUserActivate(w http.ResponseWriter, r *http.Request) {
 	s.setUserActive(w, r, true)
+}
+
+func (s *server) handleAdminUserSetAdmin(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseUint(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id == 0 {
+		http.Error(w, "bad user id", http.StatusBadRequest)
+		return
+	}
+
+	admin, err := strconv.ParseBool(r.FormValue("admin"))
+	if err != nil {
+		http.Error(w, "admin must be true or false", http.StatusBadRequest)
+		return
+	}
+	if me := userFromContext(r.Context()); me != nil && me.ID == uint(id) {
+		http.Error(w, "you cannot change your own admin role", http.StatusBadRequest)
+		return
+	}
+
+	if err := s.store.SetUserAdmin(uint(id), admin); err != nil {
+		switch {
+		case errors.Is(err, ErrNotFound):
+			http.Error(w, "user not found", http.StatusNotFound)
+		case errors.Is(err, ErrLastAdmin):
+			http.Error(w, "cannot revoke the last active admin", http.StatusConflict)
+		default:
+			s.logger.Error("set user admin role", "user", id, "admin", admin, "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+		}
+		return
+	}
+
+	w.Header().Set("HX-Trigger", "user-updated")
+	s.renderAdminUserRow(w, r, uint(id))
 }
 
 // handleAdminUserPairStart puts the reader into pairing mode for the selected
@@ -298,15 +333,18 @@ func (s *server) setUserActive(w http.ResponseWriter, r *http.Request, active bo
 	}
 
 	w.Header().Set("HX-Trigger", "user-updated")
-	s.renderAdminUserRow(w, uint(id))
+	s.renderAdminUserRow(w, r, uint(id))
 }
 
-func (s *server) renderAdminUserRow(w http.ResponseWriter, userID uint) {
+func (s *server) renderAdminUserRow(w http.ResponseWriter, r *http.Request, userID uint) {
 	view, err := s.adminUserView(userID)
 	if err != nil {
 		s.logger.Error("reload user row", "user", userID, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
+	}
+	if me := userFromContext(r.Context()); me != nil {
+		view.CanChangeAdmin = me.ID != userID
 	}
 	if err := s.tmpl.Fragment(w, "user-row", view); err != nil {
 		s.logger.Error("render user-row", "user", userID, "err", err)
@@ -389,7 +427,7 @@ func (s *server) handleAdminCardReadLog(w http.ResponseWriter, r *http.Request) 
 
 // renderUserList renders the whole user list fragment, optionally with an error
 // message shown above the list.
-func (s *server) renderUserList(w http.ResponseWriter, errMsg string) {
+func (s *server) renderUserList(w http.ResponseWriter, r *http.Request, errMsg string) {
 	users, err := s.store.ListUsersWithCards()
 	if err != nil {
 		s.logger.Error("list users", "err", err)
@@ -397,8 +435,14 @@ func (s *server) renderUserList(w http.ResponseWriter, errMsg string) {
 		return
 	}
 	views := make([]adminUserView, 0, len(users))
+	currentUserID := uint(0)
+	if me := userFromContext(r.Context()); me != nil {
+		currentUserID = me.ID
+	}
 	for _, user := range users {
-		views = append(views, adminUserViewFor(user))
+		view := adminUserViewFor(user)
+		view.CanChangeAdmin = user.ID != currentUserID
+		views = append(views, view)
 	}
 	data := map[string]any{"Users": views}
 	if errMsg != "" {

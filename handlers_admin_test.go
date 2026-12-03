@@ -159,6 +159,103 @@ func TestAdminCreateAdminUser(t *testing.T) {
 	}
 }
 
+func TestAdminCanGrantAndRevokeAdminPrivileges(t *testing.T) {
+	srv, store := authTestServer(t)
+	me := seedUser(t, store, "admin@example.com", "pw", true)
+	target := seedUser(t, store, "target@example.com", "pw", false)
+	admin := login(t, srv, "admin@example.com", "pw")
+	targetClient := login(t, srv, "target@example.com", "pw")
+	roleURL := fmt.Sprintf("%s/htmx/admin/users/%d/admin", srv.URL, target.ID)
+
+	resp, err := admin.PostForm(fmt.Sprintf("%s/htmx/admin/users/%d/admin", srv.URL, me.ID), url.Values{
+		"admin": {"false"},
+	})
+	if err != nil {
+		t.Fatalf("attempt to demote self: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("self-demotion status = %d, want 400", resp.StatusCode)
+	}
+
+	resp, err = admin.Get(srv.URL + "/htmx/admin/users")
+	if err != nil {
+		t.Fatalf("load admin user list: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(body), fmt.Sprintf(`hx-post="/htmx/admin/users/%d/admin"`, target.ID)) {
+		t.Error("admin user list should offer a role control for the other user")
+	}
+	if strings.Contains(string(body), fmt.Sprintf(`hx-post="/htmx/admin/users/%d/admin"`, me.ID)) {
+		t.Error("admin user list should not show a role control for the current admin")
+	}
+
+	resp, err = targetClient.Get(srv.URL + "/admin")
+	if err != nil {
+		t.Fatalf("check target's initial admin access: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("regular user /admin status = %d, want 403", resp.StatusCode)
+	}
+
+	resp, err = admin.PostForm(roleURL, url.Values{"admin": {"true"}})
+	if err != nil {
+		t.Fatalf("grant admin privileges: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("grant admin status = %d, want 200: %s", resp.StatusCode, body)
+	}
+	if got := resp.Header.Get("HX-Trigger"); got != "user-updated" {
+		t.Errorf("grant admin HX-Trigger = %q, want user-updated", got)
+	}
+	if !strings.Contains(string(body), "Revoke admin privileges") {
+		t.Errorf("promoted user row should offer revoking admin privileges: %s", body)
+	}
+
+	resp, err = targetClient.Get(srv.URL + "/admin")
+	if err != nil {
+		t.Fatalf("check promoted user's admin access: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("promoted user /admin status = %d, want 200", resp.StatusCode)
+	}
+
+	resp, err = admin.PostForm(roleURL, url.Values{"admin": {"false"}})
+	if err != nil {
+		t.Fatalf("revoke admin privileges: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("revoke admin status = %d, want 200: %s", resp.StatusCode, body)
+	}
+	if !strings.Contains(string(body), "Grant admin privileges") {
+		t.Errorf("demoted user row should offer granting admin privileges: %s", body)
+	}
+
+	resp, err = targetClient.Get(srv.URL + "/admin")
+	if err != nil {
+		t.Fatalf("check demoted user's admin access: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("demoted user /admin status = %d, want 403", resp.StatusCode)
+	}
+	resp, err = targetClient.Get(srv.URL + "/")
+	if err != nil {
+		t.Fatalf("check demoted user's regular access: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("demoted user home status = %d, want 200", resp.StatusCode)
+	}
+}
+
 func TestAdminEndpointsForbiddenForNonAdmin(t *testing.T) {
 	srv, store := authTestServer(t)
 	seedUser(t, store, "user@example.com", "pw", false)
@@ -174,6 +271,17 @@ func TestAdminEndpointsForbiddenForNonAdmin(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("non-admin create: status = %d, want 403", resp.StatusCode)
+	}
+
+	resp, err = user.PostForm(srv.URL+"/htmx/admin/users/1/admin", url.Values{
+		"admin": {"true"},
+	})
+	if err != nil {
+		t.Fatalf("post admin role update: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("non-admin role update: status = %d, want 403", resp.StatusCode)
 	}
 }
 

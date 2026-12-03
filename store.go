@@ -17,6 +17,7 @@ var (
 	ErrNotFound             = errors.New("not found")
 	ErrDuplicate            = errors.New("already exists")
 	ErrAmbiguousEmail       = errors.New("email matches more than one user")
+	ErrLastAdmin            = errors.New("cannot remove the last active admin")
 	ErrInvalidWindow        = errors.New("invalid access time window")
 	ErrStaleRevision        = errors.New("snapshot revision is older than the current revision")
 	ErrRevisionConflict     = errors.New("snapshot revision was already used with different data")
@@ -233,6 +234,42 @@ func (s *Store) SetUserActive(id uint, active bool) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// SetUserAdmin changes a user's administrator role without allowing the last
+// active administrator to be removed.
+func (s *Store) SetUserAdmin(id uint, admin bool) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var user User
+		if err := tx.First(&user, id).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if user.Admin == admin {
+			return nil
+		}
+
+		if !admin && user.Active {
+			var activeAdmins int64
+			if err := tx.Model(&User{}).Where("admin = ? AND active = ?", true, true).Count(&activeAdmins).Error; err != nil {
+				return err
+			}
+			if activeAdmins <= 1 {
+				return ErrLastAdmin
+			}
+		}
+
+		res := tx.Model(&User{}).Where("id = ?", id).Update("admin", admin)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 }
 
 // SetUserPassword updates only the password hash for the identified user.

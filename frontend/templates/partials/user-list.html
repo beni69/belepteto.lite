@@ -48,6 +48,23 @@
           <svg class="icon" aria-hidden="true"><use href="#icon-card-plus"></use></svg><span>Pair card</span>
         </button>
       </div>
+      {{if .CanChangeAdmin}}
+        {{if .Admin}}
+          <button type="button" class="secondary outline button-danger button-with-icon button-compact"
+                  hx-post="/htmx/admin/users/{{.ID}}/admin" hx-vals='{"admin":false}'
+                  hx-target="#user-{{.ID}}" hx-swap="outerHTML"
+                  hx-confirm="Revoke admin privileges from {{.Email}}?">
+            <svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span>Revoke admin privileges</span>
+          </button>
+        {{else}}
+          <button type="button" class="secondary outline button-with-icon button-compact"
+                  hx-post="/htmx/admin/users/{{.ID}}/admin" hx-vals='{"admin":true}'
+                  hx-target="#user-{{.ID}}" hx-swap="outerHTML"
+                  hx-confirm="Grant admin privileges to {{.Email}}?">
+            <svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span>Grant admin privileges</span>
+          </button>
+        {{end}}
+      {{end}}
       {{if .PermanentAccess}}
         <button type="button" class="secondary outline button-with-icon button-compact"
                 hx-post="/htmx/admin/users/{{.ID}}/scheduled-access"

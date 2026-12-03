@@ -198,6 +198,39 @@ func TestSetUserActiveNotFound(t *testing.T) {
 	}
 }
 
+func TestSetUserAdminProtectsLastActiveAdmin(t *testing.T) {
+	store := newTestStore(t)
+	admin := &User{Email: "admin@example.com", PasswordHash: "hash", Admin: true, Active: true}
+	if err := store.CreateUser(admin); err != nil {
+		t.Fatalf("create admin: %v", err)
+	}
+	user := &User{Email: "user@example.com", PasswordHash: "hash", Active: true}
+	if err := store.CreateUser(user); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	if err := store.SetUserAdmin(admin.ID, false); !errors.Is(err, ErrLastAdmin) {
+		t.Fatalf("demote last active admin error = %v, want ErrLastAdmin", err)
+	}
+	if err := store.SetUserAdmin(user.ID, true); err != nil {
+		t.Fatalf("promote user: %v", err)
+	}
+	if err := store.SetUserAdmin(user.ID, false); err != nil {
+		t.Fatalf("demote user while another admin remains: %v", err)
+	}
+
+	reloaded, err := store.UserByID(user.ID)
+	if err != nil {
+		t.Fatalf("reload user: %v", err)
+	}
+	if reloaded.Admin {
+		t.Fatal("demoted user still has admin privileges")
+	}
+	if err := store.SetUserAdmin(9999, true); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("set admin for missing user error = %v, want ErrNotFound", err)
+	}
+}
+
 func TestLinkOIDCIdentityToExistingActiveUser(t *testing.T) {
 	store := newTestStore(t)
 	u := &User{Email: "Person@Example.com", PasswordHash: "hash", Active: true}
