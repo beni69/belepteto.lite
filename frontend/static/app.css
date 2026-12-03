@@ -671,13 +671,9 @@ body.app-shell {
 .recurring-schedule-heading::after {
   margin-left: auto;
   color: var(--pico-muted-color);
-  content: "+";
+  content: "";
   font-size: 1.25rem;
   font-weight: 400;
-}
-
-.recurring-schedule-section[open] > .recurring-schedule-heading::after {
-  content: "−";
 }
 
 .recurring-schedule-heading:focus-visible {
@@ -1219,13 +1215,9 @@ body.app-shell {
 .admin-card-manager summary::after {
   margin-left: auto;
   color: var(--pico-muted-color);
-  content: "+";
+  content: "";
   font-size: 1.25rem;
   font-weight: 400;
-}
-
-.admin-card-manager[open] summary::after {
-  content: "−";
 }
 
 .admin-card-list {
