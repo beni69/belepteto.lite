@@ -6,11 +6,11 @@
 </hgroup>
 
 <div class="content-stack">
-  <article class="panel register-panel">
-    <header class="panel-header">
+  <details class="panel admin-section" open>
+    <summary class="panel-header">
       <span class="panel-header-icon"><svg class="icon" aria-hidden="true"><use href="#icon-user-plus"></use></svg></span>
       <h2>Register a user</h2>
-    </header>
+    </summary>
     <form class="form-stack" hx-post="/htmx/admin/users" hx-target="#user-create-result" hx-swap="innerHTML"
           hx-on:htmx:after:request="if(event.detail.ctx.response.headers.get('HX-Trigger') === 'user-created') this.reset()"
           hx-disabled-elt="find button[type='submit']">
@@ -40,21 +40,23 @@
       <button type="submit" class="button-with-icon"><svg class="icon" aria-hidden="true"><use href="#icon-user-plus"></use></svg><span>Register user</span></button>
     </form>
     <div id="user-create-result" class="user-create-result" aria-live="polite"></div>
-  </article>
+  </details>
 
-  <section id="user-list" class="panel list-panel user-list-panel" hx-get="/htmx/admin/users" hx-trigger="load, user-created from:body" hx-swap="outerHTML" hx-sync="this:replace">
-    <header class="panel-header">
+  <details class="panel admin-section">
+    <summary class="panel-header">
       <span class="panel-header-icon"><svg class="icon" aria-hidden="true"><use href="#icon-users"></use></svg></span>
       <h2>People</h2>
-    </header>
-    <p class="loading-state" aria-busy="true"><svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg>Loading users…</p>
-  </section>
+    </summary>
+    <div id="user-list" class="user-list-region" hx-get="/htmx/admin/users" hx-trigger="load, user-created from:body" hx-swap="innerHTML" hx-sync="this:replace">
+      <p class="loading-state" aria-busy="true"><svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg>Loading users…</p>
+    </div>
+  </details>
 
-  <article class="panel grants-panel">
-    <header class="panel-header">
+  <details class="panel admin-section">
+    <summary class="panel-header">
       <span class="panel-header-icon"><svg class="icon" aria-hidden="true"><use href="#icon-calendar"></use></svg></span>
       <h2>Temporary entry times</h2>
-    </header>
+    </summary>
     <p class="panel-description">
       Choose who may enter and when. A person who is allowed in at any time will
       keep that access until you change their setting in the people list.
@@ -85,28 +87,28 @@
         <p class="loading-state" aria-busy="true"><svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg>Loading entry times…</p>
       </div>
     </div>
-  </article>
+  </details>
 
-  <article class="panel log-panel">
-    <header class="panel-header">
+  <details class="panel admin-section">
+    <summary class="panel-header">
       <span class="panel-header-icon"><svg class="icon" aria-hidden="true"><use href="#icon-door"></use></svg></span>
       <h2>Entry log</h2>
-    </header>
+    </summary>
     <p class="panel-description">Authorized entries and remote open requests.</p>
     <div id="entry-log" class="log-region" hx-get="/htmx/admin/logs/entries" hx-trigger="load" hx-swap="outerHTML">
       <p class="loading-state" aria-busy="true"><svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg>Loading entries…</p>
     </div>
-  </article>
+  </details>
 
-  <article class="panel log-panel">
-    <header class="panel-header">
+  <details class="panel admin-section">
+    <summary class="panel-header">
       <span class="panel-header-icon"><svg class="icon" aria-hidden="true"><use href="#icon-card"></use></svg></span>
       <h2>Card reads</h2>
-    </header>
+    </summary>
     <p class="panel-description">Every card presented to the reader.</p>
     <div id="cardread-log" class="log-region" hx-get="/htmx/admin/logs/cardreads" hx-trigger="load" hx-swap="outerHTML">
       <p class="loading-state" aria-busy="true"><svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg>Loading card reads…</p>
     </div>
-  </article>
+  </details>
 </div>
 {{end}}
