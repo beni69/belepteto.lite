@@ -5,7 +5,7 @@
     {{range .Users}}{{template "user-row" .}}{{end}}
   </ul>
 {{else if not .Error}}
-  <p class="empty-state"><svg class="icon" aria-hidden="true"><use href="#icon-users"></use></svg>No users registered yet.</p>
+  <p class="empty-state"><svg class="icon" aria-hidden="true"><use href="#icon-users"></use></svg>No users match these filters.</p>
 {{end}}
 {{end}}
 
