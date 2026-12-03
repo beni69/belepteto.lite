@@ -208,17 +208,13 @@ body.app-shell {
 .admin-section > .panel-header::after {
   margin-left: auto;
   color: var(--pico-muted-color);
-  content: "+";
+  content: "";
   font-size: 1.25rem;
   font-weight: 400;
 }
 
 .admin-section[open] > .panel-header {
   margin-bottom: 1.15rem;
-}
-
-.admin-section[open] > .panel-header::after {
-  content: "−";
 }
 
 .admin-section > .panel-header:focus-visible {
