@@ -1,0 +1,35 @@
+{{define "recurring-access-schedule-list"}}
+{{if .Error}}<p class="notice-error" role="alert">{{.Error}}</p>{{end}}
+{{if .Schedules}}
+  <ul class="grant-list recurring-schedule-list">
+    {{range .Schedules}}
+      <li class="grant-item recurring-schedule-item">
+        <div class="grant-identity">
+          <span class="record-icon"><svg class="icon" aria-hidden="true"><use href="#icon-calendar"></use></svg></span>
+          <div class="grant-person">
+            <h4>{{.Email}}</h4>
+            <span class="status-pill status-info"><svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg>{{.Status}}</span>
+            {{if .PermanentAccess}}<span class="status-pill status-neutral">Always allowed separately</span>{{end}}
+          </div>
+        </div>
+        <dl class="grant-details recurring-schedule-details">
+          <div><dt>Days</dt><dd>{{.Days}}</dd></div>
+          <div><dt>Time</dt><dd>{{.StartTime}}–{{.EndTime}} {{.TimeZone}}</dd></div>
+          <div><dt>Dates</dt><dd>{{.FromDate}}–{{.ToDate}}</dd></div>
+        </dl>
+        <div class="grant-actions">
+          <span class="grant-source">{{.SourceLabel}}</span>
+          <button type="button" class="secondary outline button-danger button-with-icon button-compact"
+                  hx-post="/htmx/admin/recurring-schedules/{{.ID}}/revoke"
+                  hx-target="#recurring-schedule-list" hx-swap="innerHTML"
+                  hx-confirm="Remove this recurring schedule?{{if .External}} A future update from the connected system may add it again.{{end}}">
+            <svg class="icon" aria-hidden="true"><use href="#icon-trash"></use></svg><span>Remove schedule</span>
+          </button>
+        </div>
+      </li>
+    {{end}}
+  </ul>
+{{else if not .Error}}
+  <p class="empty-state"><svg class="icon" aria-hidden="true"><use href="#icon-calendar"></use></svg>No recurring schedules.</p>
+{{end}}
+{{end}}

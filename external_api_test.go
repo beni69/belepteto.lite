@@ -180,6 +180,178 @@ func TestExternalAPIReconcilesVersionedAccessSnapshot(t *testing.T) {
 	}
 }
 
+func TestExternalAPIReconcilesRecurringAccessSchedules(t *testing.T) {
+	const token = "test-token"
+	srv, store := externalAPITestServer(t, token)
+	user := seedUser(t, store, "recurring@example.com", "pw", false)
+	checkAt := time.Now().UTC().Truncate(time.Hour)
+
+	req := ExternalAccessGrantSetRequest{
+		Source:   "booking-system",
+		ScopeRef: "weekly-access-list",
+		Revision: 1,
+		Grants:   []ExternalAccessGrant{},
+		RecurringSchedules: []ExternalRecurringAccessSchedule{{
+			ExternalRef: "weekly-registration-1",
+			Email:       user.Email,
+			DaysOfWeek:  []string{"sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"},
+			StartTime:   "00:00",
+			EndTime:     "23:59",
+			FromDate:    checkAt.AddDate(0, 0, -1).Format(recurringDateLayout),
+			ToDate:      checkAt.AddDate(0, 0, 1).Format(recurringDateLayout),
+			TimeZone:    "UTC",
+		}},
+	}
+	postSnapshot := func(request ExternalAccessGrantSetRequest) (*http.Response, ExternalAccessGrantSetResult) {
+		t.Helper()
+		body, err := json.Marshal(request)
+		if err != nil {
+			t.Fatalf("marshal request: %v", err)
+		}
+		resp := externalAPIRequest(t, http.MethodPut, srv.URL+"/api/v1/access-grant-sets", token, strings.NewReader(string(body)))
+		var result ExternalAccessGrantSetResult
+		if resp.StatusCode == http.StatusOK {
+			if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+				resp.Body.Close()
+				t.Fatalf("decode response: %v", err)
+			}
+		}
+		return resp, result
+	}
+
+	resp, result := postSnapshot(req)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || result.RecurringScheduleCount != 1 || !result.RevisionAdvanced {
+		t.Fatalf("first recurring snapshot status/result = %d/%+v", resp.StatusCode, result)
+	}
+	if got, err := store.HasActiveAccessGrant(user.ID, checkAt); err != nil || !got {
+		t.Fatalf("recurring access = %v, err = %v; want true", got, err)
+	}
+
+	// An exact retry is idempotent and can repair local revocation drift.
+	resp, result = postSnapshot(req)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !result.Applied || result.RevisionAdvanced {
+		t.Fatalf("retry status/result = %d/%+v", resp.StatusCode, result)
+	}
+	var stored RecurringAccessSchedule
+	if err := store.db.Where("external_ref = ?", "weekly-registration-1").First(&stored).Error; err != nil {
+		t.Fatalf("load recurring schedule: %v", err)
+	}
+	if err := store.RevokeRecurringAccessSchedule(stored.ID, checkAt); err != nil {
+		t.Fatalf("simulate local schedule drift: %v", err)
+	}
+	resp, result = postSnapshot(req)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !result.Applied || result.RevisionAdvanced {
+		t.Fatalf("same-revision reconciliation status/result = %d/%+v", resp.StatusCode, result)
+	}
+	if got, err := store.HasActiveAccessGrant(user.ID, checkAt); err != nil || !got {
+		t.Fatalf("same-revision retry did not restore recurring access: %v, err = %v", got, err)
+	}
+
+	query := url.Values{"source": {req.Source}, "scope_ref": {req.ScopeRef}}
+	resp = externalAPIRequest(t, http.MethodGet, srv.URL+"/api/v1/access-grant-sets?"+query.Encode(), token, nil)
+	var state ExternalAccessGrantSetState
+	if err := json.NewDecoder(resp.Body).Decode(&state); err != nil {
+		resp.Body.Close()
+		t.Fatalf("decode recurring state: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || state.Revision != 1 || len(state.RecurringSchedules) != 1 {
+		t.Fatalf("unexpected recurring state: status=%d state=%+v", resp.StatusCode, state)
+	}
+	if state.RecurringSchedules[0].ExternalRef != "weekly-registration-1" || state.RecurringSchedules[0].Email != user.Email || state.RecurringSchedules[0].TimeZone != "UTC" {
+		t.Fatalf("unexpected recurring schedule state: %+v", state.RecurringSchedules[0])
+	}
+
+	// A newer revision updates the schedule identified by the same external_ref.
+	update := req
+	update.Revision = 2
+	update.RecurringSchedules = append([]ExternalRecurringAccessSchedule(nil), req.RecurringSchedules...)
+	update.RecurringSchedules[0].StartTime = "01:00"
+	resp, result = postSnapshot(update)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !result.RevisionAdvanced || result.RecurringScheduleCount != 1 {
+		t.Fatalf("updated recurring snapshot status/result = %d/%+v", resp.StatusCode, result)
+	}
+	if err := store.db.Where("external_ref = ?", "weekly-registration-1").First(&stored).Error; err != nil {
+		t.Fatalf("reload updated recurring schedule: %v", err)
+	}
+	if stored.StartMinute != 60 {
+		t.Fatalf("updated start minute = %d, want 60", stored.StartMinute)
+	}
+
+	// A newer complete snapshot with no schedules revokes the prior recurrence.
+	request := req
+	request.Revision = 3
+	request.RecurringSchedules = []ExternalRecurringAccessSchedule{}
+	resp, result = postSnapshot(request)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !result.RevisionAdvanced || result.RecurringScheduleCount != 0 {
+		t.Fatalf("empty recurring snapshot status/result = %d/%+v", resp.StatusCode, result)
+	}
+	if got, err := store.HasActiveAccessGrant(user.ID, checkAt); err != nil || got {
+		t.Fatalf("recurring access after removal = %v, err = %v; want false", got, err)
+	}
+	resp, _ = postSnapshot(req)
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(string(body), "stale_revision") {
+		t.Fatalf("stale recurring snapshot status/body = %d/%s", resp.StatusCode, body)
+	}
+}
+
+func TestExternalAPIRejectsInvalidRecurringScheduleWithoutPartialApply(t *testing.T) {
+	srv, store := externalAPITestServer(t, "test-token")
+	user := seedUser(t, store, "person@example.com", "pw", false)
+	now := time.Now().UTC()
+	req := ExternalAccessGrantSetRequest{
+		Source:   "scheduler",
+		ScopeRef: "invalid-schedule-scope",
+		Revision: 1,
+		Grants: []ExternalAccessGrant{{
+			ExternalRef: "one-off",
+			Email:       user.Email,
+			ValidFrom:   now,
+			ValidUntil:  now.Add(time.Hour),
+		}},
+		RecurringSchedules: []ExternalRecurringAccessSchedule{{
+			ExternalRef: "bad-zone",
+			Email:       user.Email,
+			DaysOfWeek:  []string{"monday"},
+			StartTime:   "09:00",
+			EndTime:     "17:00",
+			FromDate:    "2026-01-01",
+			ToDate:      "2026-12-31",
+			TimeZone:    "Not/A_Real_Zone",
+		}},
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		t.Fatalf("marshal request: %v", err)
+	}
+	resp := externalAPIRequest(t, http.MethodPut, srv.URL+"/api/v1/access-grant-sets", "test-token", strings.NewReader(string(body)))
+	responseBody, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(responseBody), "invalid_snapshot") {
+		t.Fatalf("status/body = %d/%s, want 400 invalid_snapshot", resp.StatusCode, responseBody)
+	}
+	var grantCount, scheduleCount, syncCount int64
+	if err := store.db.Model(&AccessGrant{}).Count(&grantCount).Error; err != nil {
+		t.Fatalf("count grants: %v", err)
+	}
+	if err := store.db.Model(&RecurringAccessSchedule{}).Count(&scheduleCount).Error; err != nil {
+		t.Fatalf("count recurring schedules: %v", err)
+	}
+	if err := store.db.Model(&AccessGrantSync{}).Count(&syncCount).Error; err != nil {
+		t.Fatalf("count sync records: %v", err)
+	}
+	if grantCount != 0 || scheduleCount != 0 || syncCount != 0 {
+		t.Fatalf("invalid snapshot partially applied: grants=%d schedules=%d syncs=%d", grantCount, scheduleCount, syncCount)
+	}
+}
+
 func TestExternalAPIDoesNotCreateUnknownUsersOrPartiallyApply(t *testing.T) {
 	const token = "test-token"
 	srv, store := externalAPITestServer(t, token)
@@ -219,6 +391,7 @@ func TestExternalAPIRejectsInvalidJSONAndDuplicateReferences(t *testing.T) {
 	for _, body := range []string{
 		`{"source":"x","scope_ref":"y","revision":1,"grants":[],"unexpected":true}`,
 		`{"source":"x","scope_ref":"y","revision":1,"grants":[{"external_ref":"same","email":"a@example.com","valid_from":"2026-01-01T00:00:00Z","valid_until":"2026-01-01T01:00:00Z"},{"external_ref":"same","email":"a@example.com","valid_from":"2026-01-01T00:00:00Z","valid_until":"2026-01-01T01:00:00Z"}]}`,
+		`{"source":"x","scope_ref":"y","revision":1,"grants":[{"external_ref":"shared","email":"a@example.com","valid_from":"2026-01-01T00:00:00Z","valid_until":"2026-01-01T01:00:00Z"}],"recurring_schedules":[{"external_ref":"shared","email":"a@example.com","days_of_week":["monday"],"start_time":"09:00","end_time":"17:00","from_date":"2026-01-01","to_date":"2026-12-31","time_zone":"UTC"}]}`,
 	} {
 		resp := externalAPIRequest(t, http.MethodPut, srv.URL+"/api/v1/access-grant-sets", "test-token", strings.NewReader(body))
 		resp.Body.Close()

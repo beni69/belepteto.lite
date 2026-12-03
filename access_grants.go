@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	_ "time/tzdata"
 
 	"gorm.io/gorm"
 )
@@ -20,21 +21,34 @@ type ExternalAccessGrant struct {
 	ValidUntil  time.Time `json:"valid_until"`
 }
 
+type ExternalRecurringAccessSchedule struct {
+	ExternalRef string   `json:"external_ref"`
+	Email       string   `json:"email"`
+	DaysOfWeek  []string `json:"days_of_week"`
+	StartTime   string   `json:"start_time"`
+	EndTime     string   `json:"end_time"`
+	FromDate    string   `json:"from_date"`
+	ToDate      string   `json:"to_date"`
+	TimeZone    string   `json:"time_zone"`
+}
+
 type ExternalAccessGrantSetRequest struct {
-	Source   string                `json:"source"`
-	ScopeRef string                `json:"scope_ref"`
-	Revision uint64                `json:"revision"`
-	Grants   []ExternalAccessGrant `json:"grants"`
+	Source             string                            `json:"source"`
+	ScopeRef           string                            `json:"scope_ref"`
+	Revision           uint64                            `json:"revision"`
+	Grants             []ExternalAccessGrant             `json:"grants"`
+	RecurringSchedules []ExternalRecurringAccessSchedule `json:"recurring_schedules,omitempty"`
 }
 
 type ExternalAccessGrantSetResult struct {
-	Source                  string   `json:"source"`
-	ScopeRef                string   `json:"scope_ref"`
-	Revision                uint64   `json:"revision"`
-	Applied                 bool     `json:"applied"`
-	RevisionAdvanced        bool     `json:"revision_advanced"`
-	GrantCount              int      `json:"grant_count"`
-	UsersWithAlwaysAccess   []string `json:"users_with_always_access,omitempty"`
+	Source                 string   `json:"source"`
+	ScopeRef               string   `json:"scope_ref"`
+	Revision               uint64   `json:"revision"`
+	Applied                bool     `json:"applied"`
+	RevisionAdvanced       bool     `json:"revision_advanced"`
+	GrantCount             int      `json:"grant_count"`
+	RecurringScheduleCount int      `json:"recurring_schedule_count,omitempty"`
+	UsersWithAlwaysAccess  []string `json:"users_with_always_access,omitempty"`
 }
 
 type ExternalAccessGrantState struct {
@@ -45,11 +59,24 @@ type ExternalAccessGrantState struct {
 	PermanentAccess bool      `json:"permanent_access"`
 }
 
+type ExternalRecurringAccessScheduleState struct {
+	ExternalRef     string   `json:"external_ref"`
+	Email           string   `json:"email"`
+	DaysOfWeek      []string `json:"days_of_week"`
+	StartTime       string   `json:"start_time"`
+	EndTime         string   `json:"end_time"`
+	FromDate        string   `json:"from_date"`
+	ToDate          string   `json:"to_date"`
+	TimeZone        string   `json:"time_zone"`
+	PermanentAccess bool     `json:"permanent_access"`
+}
+
 type ExternalAccessGrantSetState struct {
-	Source   string                      `json:"source"`
-	ScopeRef string                      `json:"scope_ref"`
-	Revision uint64                      `json:"revision"`
-	Grants   []ExternalAccessGrantState `json:"grants"`
+	Source             string                                 `json:"source"`
+	ScopeRef           string                                 `json:"scope_ref"`
+	Revision           uint64                                 `json:"revision"`
+	Grants             []ExternalAccessGrantState             `json:"grants"`
+	RecurringSchedules []ExternalRecurringAccessScheduleState `json:"recurring_schedules,omitempty"`
 }
 
 type AccessGrantView struct {
@@ -115,7 +142,10 @@ func (s *Store) HasActiveAccessGrant(userID uint, at time.Time) (bool, error) {
 	err := s.db.Model(&AccessGrant{}).
 		Where("user_id = ? AND revoked_at IS NULL AND valid_from <= ? AND valid_until > ?", userID, at, at).
 		Count(&count).Error
-	return count > 0, err
+	if err != nil || count > 0 {
+		return count > 0, err
+	}
+	return s.HasActiveRecurringAccessSchedule(userID, at)
 }
 
 func (s *Store) RevokeAccessGrant(id uint, at time.Time) error {
@@ -217,7 +247,7 @@ func (s *Store) ReplaceExternalAccessGrantSet(req ExternalAccessGrantSetRequest,
 			}
 		}
 
-		usersByRef := make(map[string]User, len(req.Grants))
+		usersByRef := make(map[string]User, len(req.Grants)+len(req.RecurringSchedules))
 		alwaysAllowed := make(map[string]struct{})
 		seenRefs := make(map[string]struct{}, len(req.Grants))
 		for _, grant := range req.Grants {
@@ -241,8 +271,37 @@ func (s *Store) ReplaceExternalAccessGrantSet(req ExternalAccessGrantSetRequest,
 				alwaysAllowed[user.Email] = struct{}{}
 			}
 		}
+		for _, schedule := range req.RecurringSchedules {
+			if strings.TrimSpace(schedule.ExternalRef) == "" {
+				return ErrInvalidRecurringAccessSchedule
+			}
+			if _, exists := seenRefs[schedule.ExternalRef]; exists {
+				return ErrDuplicate
+			}
+			seenRefs[schedule.ExternalRef] = struct{}{}
+			if _, err := recurringAccessScheduleFromSpec(schedule); err != nil {
+				return err
+			}
+
+			user, err := userByEmail(tx, schedule.Email)
+			if err != nil {
+				return err
+			}
+			if !user.Active {
+				return ErrInactiveUser
+			}
+			usersByRef[schedule.ExternalRef] = *user
+			if user.PermanentAccess {
+				alwaysAllowed[user.Email] = struct{}{}
+			}
+		}
 
 		if err := tx.Model(&AccessGrant{}).
+			Where("external_source = ? AND scope_ref = ? AND revoked_at IS NULL", req.Source, req.ScopeRef).
+			Update("revoked_at", now).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&RecurringAccessSchedule{}).
 			Where("external_source = ? AND scope_ref = ? AND revoked_at IS NULL", req.Source, req.ScopeRef).
 			Update("revoked_at", now).Error; err != nil {
 			return err
@@ -281,6 +340,44 @@ func (s *Store) ReplaceExternalAccessGrantSet(req ExternalAccessGrantSetRequest,
 			}
 		}
 
+		for _, scheduleSpec := range req.RecurringSchedules {
+			user := usersByRef[scheduleSpec.ExternalRef]
+			pattern, err := recurringAccessScheduleFromSpec(scheduleSpec)
+			if err != nil {
+				return err
+			}
+			var existing RecurringAccessSchedule
+			err = tx.Where("external_source = ? AND scope_ref = ? AND external_ref = ?", req.Source, req.ScopeRef, scheduleSpec.ExternalRef).
+				First(&existing).Error
+			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				source, scope, externalRef := req.Source, req.ScopeRef, scheduleSpec.ExternalRef
+				pattern.UserID = user.ID
+				pattern.ExternalSource = &source
+				pattern.ScopeRef = &scope
+				pattern.ExternalRef = &externalRef
+				if err := tx.Create(&pattern).Error; err != nil {
+					return err
+				}
+				continue
+			}
+			if err := tx.Model(&existing).Updates(map[string]any{
+				"user_id":      user.ID,
+				"weekday_mask": pattern.WeekdayMask,
+				"start_minute": pattern.StartMinute,
+				"end_minute":   pattern.EndMinute,
+				"from_date":    pattern.FromDate,
+				"to_date":      pattern.ToDate,
+				"time_zone":    pattern.TimeZone,
+				"revoked_at":   nil,
+				"updated_at":   now,
+			}).Error; err != nil {
+				return err
+			}
+		}
+
 		if hasCurrent && !sameRevision {
 			if err := tx.Model(&current).Updates(map[string]any{
 				"revision":     req.Revision,
@@ -291,17 +388,18 @@ func (s *Store) ReplaceExternalAccessGrantSet(req ExternalAccessGrantSetRequest,
 			}
 		} else if !hasCurrent {
 			if err := tx.Create(&AccessGrantSync{
-			Source:      req.Source,
-			ScopeRef:    req.ScopeRef,
-			Revision:    req.Revision,
-			PayloadHash: payloadHash,
-			UpdatedAt:   now,
+				Source:      req.Source,
+				ScopeRef:    req.ScopeRef,
+				Revision:    req.Revision,
+				PayloadHash: payloadHash,
+				UpdatedAt:   now,
 			}).Error; err != nil {
 				return err
 			}
 		}
 
 		result.GrantCount = len(req.Grants)
+		result.RecurringScheduleCount = len(req.RecurringSchedules)
 		result.RevisionAdvanced = !sameRevision
 		result.UsersWithAlwaysAccess = sortedKeys(alwaysAllowed)
 		return nil
@@ -346,6 +444,40 @@ func (s *Store) ExternalAccessGrantSet(source, scopeRef string) (ExternalAccessG
 			Email:           row.Email,
 			ValidFrom:       row.ValidFrom,
 			ValidUntil:      row.ValidUntil,
+			PermanentAccess: row.PermanentAccess,
+		})
+	}
+
+	var recurringRows []struct {
+		ExternalRef     string
+		Email           string
+		WeekdayMask     int
+		StartMinute     int
+		EndMinute       int
+		FromDate        string
+		ToDate          string
+		TimeZone        string
+		PermanentAccess bool
+	}
+	if err := s.db.Table("recurring_access_schedules").
+		Select("recurring_access_schedules.external_ref, users.email, recurring_access_schedules.weekday_mask, recurring_access_schedules.start_minute, recurring_access_schedules.end_minute, recurring_access_schedules.from_date, recurring_access_schedules.to_date, recurring_access_schedules.time_zone, users.permanent_access").
+		Joins("JOIN users ON users.id = recurring_access_schedules.user_id").
+		Where("recurring_access_schedules.external_source = ? AND recurring_access_schedules.scope_ref = ? AND recurring_access_schedules.revoked_at IS NULL", source, scopeRef).
+		Order("recurring_access_schedules.external_ref ASC").
+		Scan(&recurringRows).Error; err != nil {
+		return ExternalAccessGrantSetState{}, err
+	}
+	state.RecurringSchedules = make([]ExternalRecurringAccessScheduleState, 0, len(recurringRows))
+	for _, row := range recurringRows {
+		state.RecurringSchedules = append(state.RecurringSchedules, ExternalRecurringAccessScheduleState{
+			ExternalRef:     row.ExternalRef,
+			Email:           row.Email,
+			DaysOfWeek:      recurringWeekdayNames(row.WeekdayMask),
+			StartTime:       formatRecurringClock(row.StartMinute),
+			EndTime:         formatRecurringClock(row.EndMinute),
+			FromDate:        row.FromDate,
+			ToDate:          row.ToDate,
+			TimeZone:        row.TimeZone,
 			PermanentAccess: row.PermanentAccess,
 		})
 	}

@@ -124,6 +124,17 @@ func TestNonAdminCannotManageScheduledEntryTimes(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("non-admin access grant status = %d, want 403", resp.StatusCode)
 	}
+
+	resp, err = user.PostForm(srv.URL+"/htmx/admin/recurring-schedules", url.Values{
+		"user_id": {"1"},
+	})
+	if err != nil {
+		t.Fatalf("post recurring schedule: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("non-admin recurring schedule status = %d, want 403", resp.StatusCode)
+	}
 }
 
 func stringID(id uint) string {

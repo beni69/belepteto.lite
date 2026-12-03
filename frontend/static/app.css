@@ -651,6 +651,54 @@ body.app-shell {
   color: var(--pico-primary);
 }
 
+.recurring-schedule-section {
+  margin-top: 1.35rem;
+  border-top: 1px solid var(--pico-muted-border-color);
+}
+
+.recurring-schedule-heading {
+  min-height: 2.75rem;
+  padding: 0.45rem 0.25rem;
+  border-radius: 0.55rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.recurring-schedule-heading::-webkit-details-marker {
+  display: none;
+}
+
+.recurring-schedule-heading::after {
+  margin-left: auto;
+  color: var(--pico-muted-color);
+  content: "";
+  font-size: 1.25rem;
+  font-weight: 400;
+}
+
+.recurring-schedule-heading:focus-visible {
+  outline: 0.2rem solid var(--pico-primary-focus);
+  outline-offset: 0.2rem;
+}
+
+.recurring-weekday-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.8rem;
+}
+
+.recurring-weekday-options > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.recurring-weekday-options input[type="checkbox"] {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
 .grant-layout {
   display: grid;
   grid-template-columns: minmax(15rem, 0.75fr) minmax(0, 1.65fr);
@@ -1167,13 +1215,9 @@ body.app-shell {
 .admin-card-manager summary::after {
   margin-left: auto;
   color: var(--pico-muted-color);
-  content: "+";
+  content: "";
   font-size: 1.25rem;
   font-weight: 400;
-}
-
-.admin-card-manager[open] summary::after {
-  content: "−";
 }
 
 .admin-card-list {
