@@ -32,11 +32,14 @@ type Card struct {
 	// CardUIDPrefix contains the first two characters of the normalized UID for
 	// display in the frontend. It is intentionally stored separately because a
 	// one-way hash cannot recover a display prefix.
-	CardUIDPrefix string `gorm:"column:card_uid_prefix"`
-	UserID        uint   `gorm:"index;not null"`
-	Label         string
-	Active        bool `gorm:"not null;default:true"`
-	CreatedAt     time.Time
+	CardUIDPrefix  string `gorm:"column:card_uid_prefix"`
+	UserID         uint   `gorm:"index;not null"`
+	Label          string
+	Active         bool `gorm:"not null;default:true"`
+	// AdminSuspended distinguishes an administrator block from a user's own
+	// suspension so the owner cannot reactivate an admin-blocked card.
+	AdminSuspended bool `gorm:"not null;default:false"`
+	CreatedAt      time.Time
 }
 
 // AccessGrant allows a user to enter during one half-open time interval:

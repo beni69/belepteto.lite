@@ -16,6 +16,7 @@ import (
 var (
 	ErrNotFound             = errors.New("not found")
 	ErrDuplicate            = errors.New("already exists")
+	ErrCardSuspendedByAdmin = errors.New("card is suspended by an administrator")
 	ErrAmbiguousEmail       = errors.New("email matches more than one user")
 	ErrLastAdmin            = errors.New("cannot remove the last active admin")
 	ErrInvalidWindow        = errors.New("invalid access time window")
@@ -484,7 +485,7 @@ func (s *Store) CardExistsByUID(uid string) (bool, error) {
 // card is inactive, or the owner is inactive.
 func (s *Store) ActiveCardOwner(uid string) (*Card, *User, error) {
 	var c Card
-	err := s.db.Where("card_uid = ? AND active = ?", hashCardUID(uid), true).
+	err := s.db.Where("card_uid = ? AND active = ? AND admin_suspended = ?", hashCardUID(uid), true, false).
 		First(&c).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil, ErrNotFound
@@ -506,6 +507,97 @@ func (s *Store) ActiveCardOwner(uid string) (*Card, *User, error) {
 // ErrNotFound if the card does not exist or is owned by someone else.
 func (s *Store) DeleteUserCard(userID, cardID uint) error {
 	res := s.db.Where("id = ? AND user_id = ?", cardID, userID).Delete(&Card{})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// DeleteOwnedUserCard removes a card at the user's request unless an admin
+// suspension is in force. This prevents a user from unpairing and re-pairing a
+// blocked card to bypass the suspension.
+func (s *Store) DeleteOwnedUserCard(userID, cardID uint) error {
+	res := s.db.Where("id = ? AND user_id = ? AND admin_suspended = ?", cardID, userID, false).Delete(&Card{})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected > 0 {
+		return nil
+	}
+
+	var card Card
+	if err := s.db.Where("id = ? AND user_id = ?", cardID, userID).First(&card).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if card.AdminSuspended {
+		return ErrCardSuspendedByAdmin
+	}
+	return ErrNotFound
+}
+
+// SetUserCardActive lets the owner suspend or reactivate their own card, but
+// never override an administrator suspension.
+func (s *Store) SetUserCardActive(userID, cardID uint, active bool) error {
+	var card Card
+	if err := s.db.Where("id = ? AND user_id = ?", cardID, userID).First(&card).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if card.AdminSuspended {
+		return ErrCardSuspendedByAdmin
+	}
+	if card.Active == active {
+		return nil
+	}
+
+	res := s.db.Model(&Card{}).
+		Where("id = ? AND user_id = ? AND admin_suspended = ?", cardID, userID, false).
+		Update("active", active)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected > 0 {
+		return nil
+	}
+	var latest Card
+	if err := s.db.Where("id = ? AND user_id = ?", cardID, userID).First(&latest).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if latest.AdminSuspended {
+		return ErrCardSuspendedByAdmin
+	}
+	return nil
+}
+
+// SetAdminUserCardActive lets an administrator suspend or reactivate a card
+// belonging to the specified user.
+func (s *Store) SetAdminUserCardActive(userID, cardID uint, active bool) error {
+	var card Card
+	if err := s.db.Where("id = ? AND user_id = ?", cardID, userID).First(&card).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrNotFound
+		}
+		return err
+	}
+	adminSuspended := !active
+	if card.Active == active && card.AdminSuspended == adminSuspended {
+		return nil
+	}
+	res := s.db.Model(&Card{}).Where("id = ? AND user_id = ?", cardID, userID).Updates(map[string]any{
+		"active":          active,
+		"admin_suspended": adminSuspended,
+	})
 	if res.Error != nil {
 		return res.Error
 	}

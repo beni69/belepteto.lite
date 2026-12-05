@@ -114,6 +114,37 @@ func TestAccessDeniedForUnknownCard(t *testing.T) {
 	})
 }
 
+func TestSuspendedCardIsDeniedWithoutDeletingCardOrHistory(t *testing.T) {
+	f := newAccessFixture(t)
+	user := seedUser(t, f.store, "owner@example.com", "pw", false)
+	card := seedCard(t, f.store, user.ID, "aa:bb:cc:99", "keychain")
+
+	f.sendCardRead(t, `{"cards":[{"cardID":"aa:bb:cc:99"}],"id":991,"timestamp":0}`)
+	if got := waitFor(t, f.door); got != "open 991" {
+		t.Fatalf("initial doorControl = %q, want %q", got, "open 991")
+	}
+	if err := f.store.SetUserCardActive(user.ID, card.ID, false); err != nil {
+		t.Fatalf("suspend card: %v", err)
+	}
+
+	f.sendCardRead(t, `{"cards":[{"cardID":"aa:bb:cc:99"}],"id":992,"timestamp":0}`)
+	if got := waitFor(t, f.door); got != "deny 992" {
+		t.Fatalf("suspended card doorControl = %q, want %q", got, "deny 992")
+	}
+
+	var reads []CardRead
+	if err := f.store.db.Where("card_uid = ?", card.CardUID).Order("id ASC").Find(&reads).Error; err != nil {
+		t.Fatalf("load card read history: %v", err)
+	}
+	if len(reads) != 2 || !reads[0].Accepted || reads[1].Accepted {
+		t.Fatalf("card read history after suspension = %+v, want accepted then denied", reads)
+	}
+	cards, err := f.store.CardsByUser(user.ID)
+	if err != nil || len(cards) != 1 || cards[0].Active || cards[0].AdminSuspended || cards[0].Label != "keychain" {
+		t.Fatalf("card after suspension = %+v, err = %v", cards, err)
+	}
+}
+
 func TestAccessDeniedForInactiveUser(t *testing.T) {
 	f := newAccessFixture(t)
 	u := seedUser(t, f.store, "u@example.com", "pw", false)
