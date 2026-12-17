@@ -44,6 +44,12 @@ func (s *server) setAdminUserPermanentAccess(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	// Time-limited users are not kept in the controller's offline list. Adding
+	// cards back after re-enabling permanent access waits for the next
+	// reconcile.
+	if !permanent {
+		s.dbsync.RevokeUserCards(uint(id))
+	}
 
 	w.Header().Set("HX-Trigger", "user-updated")
 	s.renderAdminUserRow(w, r, uint(id))

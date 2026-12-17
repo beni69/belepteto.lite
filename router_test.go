@@ -18,8 +18,8 @@ func newTestServer(t *testing.T) *httptest.Server {
 		t.Fatalf("LoadTemplates: %v", err)
 	}
 	store := newTestStore(t)
-	access := newTestAccess(t, store)
-	srv := httptest.NewServer(newRouter(logger, tmpl, store, access, "", nil))
+	svc := newTestServices(t, store)
+	srv := httptest.NewServer(newRouter(logger, tmpl, store, svc.access, svc.dbsync, "", nil))
 	t.Cleanup(srv.Close)
 	return srv
 }

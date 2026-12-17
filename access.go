@@ -213,9 +213,21 @@ func (a *AccessService) onCardRead(_ string, payload []byte) {
 
 	if pairing != nil {
 		a.handlePairingRead(pairing.userID, msg)
-		return
+	} else {
+		a.handleAccessRead(msg, received)
 	}
-	a.handleAccessRead(msg, received)
+
+	// Cards paired before plaintext UIDs were stored only have a hash. Capture
+	// the UID now so the controller localDB sync can add the card. This runs
+	// after the reply so it never delays the open/deny decision.
+	for _, sc := range msg.Cards {
+		filled, err := a.store.BackfillCardPlainUID(sc.CardID)
+		if err != nil {
+			a.logger.Error("backfill card UID", "err", err)
+		} else if filled {
+			a.logger.Info("captured card UID for controller sync", "uid_prefix", cardUIDPrefix(sc.CardID))
+		}
+	}
 }
 
 // handleAccessRead runs the open/deny decision and logs the read.

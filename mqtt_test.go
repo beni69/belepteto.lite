@@ -22,19 +22,34 @@ func newTestBroker(t *testing.T) *Broker {
 	return b
 }
 
-// newTestAccess builds a test broker + access service wired to the given store,
-// starts the cardRead subscription, and returns the service. Used by web-layer
-// tests that need the router's AccessService dependency.
-func newTestAccess(t *testing.T, store *Store) *AccessService {
+// testServices is the MQTT side of the app wired to one test store: a broker,
+// the access service, and the controller localDB sync, all started.
+type testServices struct {
+	broker *Broker
+	topics ControllerTopics
+	access *AccessService
+	dbsync *DBSync
+}
+
+// newTestServices builds a test broker plus the access and dbsync services
+// wired to the given store. Used by web-layer tests that need the router's
+// MQTT-backed dependencies.
+func newTestServices(t *testing.T, store *Store) testServices {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	b := newTestBroker(t)
-	access := NewAccessService(store, b, NewControllerTopics("TEST"), logger)
+	topics := NewControllerTopics("TEST")
+	access := NewAccessService(store, b, topics, logger)
 	if err := access.Start(); err != nil {
 		t.Fatalf("access.Start: %v", err)
 	}
 	t.Cleanup(access.Close)
-	return access
+	dbsync := NewDBSync(store, b, topics, logger)
+	if err := dbsync.Start(); err != nil {
+		t.Fatalf("dbsync.Start: %v", err)
+	}
+	t.Cleanup(dbsync.Close)
+	return testServices{broker: b, topics: topics, access: access, dbsync: dbsync}
 }
 
 func TestBrokerInlinePublishSubscribe(t *testing.T) {

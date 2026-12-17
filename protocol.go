@@ -64,6 +64,16 @@ type EntryMsg struct {
 	Timestamp float64 `json:"timestamp"`
 }
 
+// DBPushMsg is one segment of the controller's localDB dump. All segments of a
+// dump share the same ID; SegmentIndex is in [0, SegmentCount).
+type DBPushMsg struct {
+	ID           uint64   `json:"id"`
+	SegmentIndex int      `json:"segmentIndex"`
+	SegmentCount int      `json:"segmentCount"`
+	DB           []string `json:"db"`
+	Timestamp    float64  `json:"timestamp"`
+}
+
 // SyslogMsg is a log line from a controller subsystem.
 type SyslogMsg struct {
 	Channel   string  `json:"channel"`

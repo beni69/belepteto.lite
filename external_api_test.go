@@ -20,8 +20,8 @@ func externalAPITestServer(t *testing.T, token string) (*httptest.Server, *Store
 		t.Fatalf("LoadTemplates: %v", err)
 	}
 	store := newTestStore(t)
-	access := newTestAccess(t, store)
-	srv := httptest.NewServer(newRouter(logger, tmpl, store, access, token, nil))
+	svc := newTestServices(t, store)
+	srv := httptest.NewServer(newRouter(logger, tmpl, store, svc.access, svc.dbsync, token, nil))
 	t.Cleanup(srv.Close)
 	return srv, store
 }

@@ -26,9 +26,14 @@ type Session struct {
 
 type Card struct {
 	ID uint `gorm:"primaryKey"`
-	// CardUID stores the SHA-256 hash of the normalized reader UID. The raw UID
-	// is never persisted in this field.
+	// CardUID stores the SHA-256 hash of the normalized reader UID. It is the
+	// lookup key; the raw UID is never persisted in this field.
 	CardUID string `gorm:"uniqueIndex;not null"`
+	// CardUIDPlain is the normalized reader UID. The controller's localDB sync
+	// needs it to send `dbControl add <uid>`. It is nil for cards paired before
+	// the column existed until the card is scanned again. It is never shown in
+	// the UI, and card-read/entry logs stay hash-only.
+	CardUIDPlain *string `gorm:"column:card_uid_plain"`
 	// CardUIDPrefix contains the first two characters of the normalized UID for
 	// display in the frontend. It is intentionally stored separately because a
 	// one-way hash cannot recover a display prefix.

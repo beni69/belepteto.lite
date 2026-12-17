@@ -282,7 +282,8 @@ func (s *server) handleAdminCardDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.store.DeleteUserCard(userID, cardID); err != nil {
+	card, err := s.store.DeleteUserCard(userID, cardID)
+	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			http.Error(w, "card not found", http.StatusNotFound)
 			return
@@ -291,6 +292,7 @@ func (s *server) handleAdminCardDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	s.dbsync.RevokeCard(card)
 	s.renderAdminUserCards(w, userID)
 }
 
@@ -332,8 +334,10 @@ func (s *server) setUserActive(w http.ResponseWriter, r *http.Request, active bo
 		return
 	}
 
-	// Deactivation forces logout by removing the user's sessions.
+	// Deactivation forces logout by removing the user's sessions and removes
+	// the user's cards from the controller's offline list.
 	if !active {
+		s.dbsync.RevokeUserCards(uint(id))
 		if err := s.store.DeleteUserSessions(uint(id)); err != nil {
 			s.logger.Error("delete user sessions", "err", err)
 		}

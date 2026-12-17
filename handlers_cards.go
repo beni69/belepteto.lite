@@ -23,7 +23,7 @@ func (s *server) handleCardDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = s.store.DeleteUserCard(u.ID, uint(id))
+	card, err := s.store.DeleteUserCard(u.ID, uint(id))
 	if errors.Is(err, ErrNotFound) {
 		// Either it never existed or it belongs to someone else. Treat both as
 		// not-found so we don't leak whether another user's card exists.
@@ -35,6 +35,7 @@ func (s *server) handleCardDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	s.dbsync.RevokeCard(card)
 
 	s.renderCardList(w, u.ID, "")
 }
