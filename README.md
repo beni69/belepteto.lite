@@ -98,6 +98,10 @@ protocol:
   plain `open` for authorized remote opens from the signed-in web UI.
 - **Publishes** to `controller/{id}/command` — `alternativeColorOn` /
   `alternativeColorOff` to signal pairing mode on the reader.
+- **Publishes** to `controller/{id}/dbControl` — `get`, `add <uid>`, and
+  `delete <uid>` to keep the controller's offline card list in sync.
+- **Subscribes** to `controller/{id}/dbPush` — the controller's segmented
+  localDB dump, sent in reply to `get`.
 
 Point the controller's MQTT client at `BELEPTETO_MQTT_ADDR`. The broker
 currently accepts all connections (plaintext). Mutual TLS with client
@@ -126,10 +130,12 @@ An unregistered card yields `deny 42`; a card paired to an active user yields
 1. The reader publishes a `cardRead` (one or more cards, a correlation `id`).
 2. The server uppercases each UID and looks it up exactly as received otherwise.
    Reader UIDs are expected in colon-separated hexadecimal form, so separators
-   and other formatting are significant. The normalized UID is stored as a
-   deterministic SHA-256 hash. The first two normalized characters are stored
-   separately so the frontend can identify a card without receiving the full
-   UID or its hash.
+   and other formatting are significant. Cards are looked up by a
+   deterministic SHA-256 hash of the normalized UID. The card itself also keeps
+   the normalized UID, which the controller card list sync needs; it is never
+   shown in the UI, and card-read and entry logs store only the hash. The first
+   two normalized characters are stored separately so the frontend can identify
+   a card without receiving the full UID or its hash.
 3. If any scanned card belongs to an active card owned by an active user, the
    server checks that user's door access. Always-allowed users can enter at any
    time; time-limited users need a current entry window (`valid_from <= now <
@@ -237,9 +243,35 @@ Users add cards by pairing, not by typing a UID:
    told the reader is busy. It times out after 10 seconds if no card is
    presented.
 
+## Controller card list sync
+
+The controller keeps its own card list (localDB) and uses it only when the
+server does not answer a card read in time. The server keeps that list equal to
+the cards that are **permanently allowed**: active cards owned by active users
+set to always-allowed. Time-limited users are never on it, because the
+controller cannot check their entry windows.
+
+- **Full reconcile** at startup, every day at 04:00 server-local time (set
+  `TZ` in containers), and about a second after a client subscribes to
+  `controller/{id}/dbControl` (wildcard filters that cover it count), which
+  happens whenever the controller connects or reconnects. The server sends `get`, waits for every segment of the
+  `dbPush` reply, and compares it with the allowed cards. It then sends
+  `delete <uid>` for extra cards and `add <uid>` for missing ones. A complete
+  dump that arrives without a `get` is reconciled too.
+- **Immediate revocation**: unpairing a card, deactivating a user, or switching
+  them to time-limited access sends `delete <uid>` right away. Cards that become
+  allowed are added at the next reconcile.
+- **Cards paired before this feature** only have a stored hash, so the server
+  cannot send their UID yet. The UID is captured the next time the card is
+  scanned, and the card is added at the next reconcile. Until then, such a card
+  is left alone if the controller already has it.
+
+A controller that reconnects with a persistent session (clean session off)
+keeps its old subscriptions and does not subscribe again, so it waits for the
+next 04:00 reconcile instead.
+
 ## Not implemented (by design)
 
 This is the "lite" build. The following parts of the full protocol/system are
 intentionally left out and may be added later: remote (button) door opening,
-heartbeat/syslog/doorState telemetry, controller DB sync (`dbControl`/`dbPush`),
-and mutual-TLS/ACL on the broker.
+heartbeat/syslog/doorState telemetry, and mutual-TLS/ACL on the broker.

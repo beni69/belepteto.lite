@@ -153,15 +153,23 @@ func run(logger *slog.Logger) error {
 	}
 	logger.Info("mqtt broker listening", "addr", cfg.mqttAddr, "controller", cfg.controllerID)
 
-	access := NewAccessService(store, broker, NewControllerTopics(cfg.controllerID), logger)
+	topics := NewControllerTopics(cfg.controllerID)
+	access := NewAccessService(store, broker, topics, logger)
 	if err := access.Start(); err != nil {
 		_ = broker.Close()
 		return fmt.Errorf("start access service: %w", err)
 	}
 
+	dbsync := NewDBSync(store, broker, topics, logger)
+	if err := dbsync.Start(); err != nil {
+		access.Close()
+		_ = broker.Close()
+		return fmt.Errorf("start controller localDB sync: %w", err)
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.httpAddr,
-		Handler:           newRouter(logger, tmpl, store, access, cfg.externalAPIAccessToken, sso),
+		Handler:           newRouter(logger, tmpl, store, access, dbsync, cfg.externalAPIAccessToken, sso),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -180,6 +188,7 @@ func run(logger *slog.Logger) error {
 
 	select {
 	case err := <-serverErr:
+		dbsync.Close()
 		access.Close()
 		_ = broker.Close()
 		return err
@@ -190,6 +199,7 @@ func run(logger *slog.Logger) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
+	dbsync.Close()
 	access.Close()
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {

@@ -452,8 +452,9 @@ func (s *Store) CardsByUser(userID uint) ([]Card, error) {
 	return cards, err
 }
 
-// CreateCard inserts a card. The raw UID is normalized, hashed, and replaced
-// with its safe display prefix before it reaches the database.
+// CreateCard inserts a card. The raw UID is normalized, hashed for lookups,
+// kept in CardUIDPlain for the controller sync, and given its safe display
+// prefix before it reaches the database.
 func (s *Store) CreateCard(c *Card) error {
 	prepareCardUID(c)
 	err := s.db.Create(c).Error
@@ -464,9 +465,53 @@ func (s *Store) CreateCard(c *Card) error {
 }
 
 func prepareCardUID(c *Card) {
-	hash, prefix := cardUIDHashAndPrefix(c.CardUID)
+	normalized := normalizeCardUID(c.CardUID)
+	hash, prefix := cardUIDHashAndPrefix(normalized)
 	c.CardUID = hash
 	c.CardUIDPrefix = prefix
+	c.CardUIDPlain = &normalized
+}
+
+// BackfillCardPlainUID stores the normalized UID on a card that matches its
+// hash but was saved before plaintext UIDs were kept. Cards that already have
+// a plaintext UID are left unchanged.
+func (s *Store) BackfillCardPlainUID(uid string) (bool, error) {
+	normalized := normalizeCardUID(uid)
+	res := s.db.Model(&Card{}).
+		Where("card_uid = ? AND card_uid_plain IS NULL", hashCardUID(normalized)).
+		Update("card_uid_plain", normalized)
+	return res.RowsAffected > 0, res.Error
+}
+
+// ControllerCard is one card that belongs in the controller's localDB. UID is
+// nil when the card's plaintext UID has not been captured yet.
+type ControllerCard struct {
+	Hash string
+	UID  *string
+}
+
+// ControllerCards returns every card that is permanently allowed to open the
+// door: an active card owned by an active, always-allowed user. Time-limited
+// users are excluded because the controller cannot evaluate their windows.
+func (s *Store) ControllerCards() ([]ControllerCard, error) {
+	var cards []ControllerCard
+	err := s.db.Model(&Card{}).
+		Select("cards.card_uid AS hash, cards.card_uid_plain AS uid").
+		Joins("JOIN users ON users.id = cards.user_id").
+		Where("cards.active = ? AND users.active = ? AND users.permanent_access = ?", true, true, true).
+		Order("cards.id").
+		Scan(&cards).Error
+	return cards, err
+}
+
+// UserCardPlainUIDs returns the known plaintext UIDs of all of a user's cards.
+func (s *Store) UserCardPlainUIDs(userID uint) ([]string, error) {
+	var uids []string
+	err := s.db.Model(&Card{}).
+		Where("user_id = ? AND card_uid_plain IS NOT NULL", userID).
+		Order("id").
+		Pluck("card_uid_plain", &uids).Error
+	return uids, err
 }
 
 // CardExistsByUID reports whether any card has the given UID after
@@ -502,17 +547,31 @@ func (s *Store) ActiveCardOwner(uid string) (*Card, *User, error) {
 	return &c, u, nil
 }
 
-// DeleteUserCard removes a card only if it belongs to the given user. Returns
-// ErrNotFound if the card does not exist or is owned by someone else.
-func (s *Store) DeleteUserCard(userID, cardID uint) error {
-	res := s.db.Where("id = ? AND user_id = ?", cardID, userID).Delete(&Card{})
-	if res.Error != nil {
-		return res.Error
+// DeleteUserCard removes a card only if it belongs to the given user and
+// returns the removed card. Returns ErrNotFound if the card does not exist or
+// is owned by someone else.
+func (s *Store) DeleteUserCard(userID, cardID uint) (*Card, error) {
+	var card Card
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("id = ? AND user_id = ?", cardID, userID).First(&card).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
+		}
+		res := tx.Where("id = ? AND user_id = ?", cardID, userID).Delete(&Card{})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return &card, nil
 }
 
 // RelabelUserCard updates a card's label only if it belongs to the given user.

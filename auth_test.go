@@ -14,16 +14,24 @@ import (
 // authTestServer returns a running server plus its store so tests can seed users.
 func authTestServer(t *testing.T) (*httptest.Server, *Store) {
 	t.Helper()
+	srv, store, _ := authTestServerWithServices(t)
+	return srv, store
+}
+
+// authTestServerWithServices also returns the MQTT services, so tests can
+// observe what the server publishes to the controller.
+func authTestServerWithServices(t *testing.T) (*httptest.Server, *Store, testServices) {
+	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	tmpl, err := LoadTemplates()
 	if err != nil {
 		t.Fatalf("LoadTemplates: %v", err)
 	}
 	store := newTestStore(t)
-	access := newTestAccess(t, store)
-	srv := httptest.NewServer(newRouter(logger, tmpl, store, access, "", nil))
+	svc := newTestServices(t, store)
+	srv := httptest.NewServer(newRouter(logger, tmpl, store, svc.access, svc.dbsync, "", nil))
 	t.Cleanup(srv.Close)
-	return srv, store
+	return srv, store, svc
 }
 
 func seedUser(t *testing.T, store *Store, email, password string, admin bool) *User {

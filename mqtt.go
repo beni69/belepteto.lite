@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"log/slog"
+	"strings"
+	"sync"
 
 	mqtt "github.com/mochi-mqtt/server/v2"
 	"github.com/mochi-mqtt/server/v2/hooks/auth"
@@ -18,10 +20,18 @@ type Broker struct {
 	server *mqtt.Server
 	addr   string
 	subID  int
+
+	subscribeMu       sync.RWMutex
+	subscribeHandlers []SubscribeHandler
 }
 
 // MessageHandler receives the topic and raw payload of an inbound message.
 type MessageHandler func(topic string, payload []byte)
+
+// SubscribeHandler is told when a network client successfully subscribes to a
+// filter. It runs on the broker's packet-handling goroutine before the SUBACK
+// is sent, so it must not block.
+type SubscribeHandler func(clientID, filter string)
 
 func NewBroker(logger *slog.Logger, addr string) (*Broker, error) {
 	server := mqtt.New(&mqtt.Options{
@@ -34,6 +44,11 @@ func NewBroker(logger *slog.Logger, addr string) (*Broker, error) {
 		return nil, fmt.Errorf("add auth hook: %w", err)
 	}
 
+	b := &Broker{server: server, addr: addr}
+	if err := server.AddHook(&subscribeHook{broker: b}, nil); err != nil {
+		return nil, fmt.Errorf("add subscribe hook: %w", err)
+	}
+
 	tcp := listeners.NewTCP(listeners.Config{
 		ID:      "tcp",
 		Address: addr,
@@ -42,7 +57,7 @@ func NewBroker(logger *slog.Logger, addr string) (*Broker, error) {
 		return nil, fmt.Errorf("add tcp listener: %w", err)
 	}
 
-	return &Broker{server: server, addr: addr}, nil
+	return b, nil
 }
 
 // Start begins serving in a background goroutine. Serve() itself returns once
@@ -73,4 +88,77 @@ func (b *Broker) Subscribe(filter string, handler MessageHandler) error {
 	return b.server.Subscribe(filter, b.subID, func(_ *mqtt.Client, _ packets.Subscription, pk packets.Packet) {
 		handler(pk.TopicName, pk.Payload)
 	})
+}
+
+// OnClientSubscribed registers a handler for successful subscriptions by
+// network clients. Subscriptions made by the server's own inline client are
+// not reported.
+func (b *Broker) OnClientSubscribed(handler SubscribeHandler) {
+	b.subscribeMu.Lock()
+	defer b.subscribeMu.Unlock()
+	b.subscribeHandlers = append(b.subscribeHandlers, handler)
+}
+
+func (b *Broker) notifySubscribed(clientID, filter string) {
+	b.subscribeMu.RLock()
+	handlers := b.subscribeHandlers
+	b.subscribeMu.RUnlock()
+	for _, h := range handlers {
+		h(clientID, filter)
+	}
+}
+
+// subscribeHook forwards successful network-client subscriptions to the
+// broker's SubscribeHandlers.
+type subscribeHook struct {
+	mqtt.HookBase
+	broker *Broker
+}
+
+func (h *subscribeHook) ID() string { return "subscribe-observer" }
+
+func (h *subscribeHook) Provides(b byte) bool { return b == mqtt.OnSubscribed }
+
+func (h *subscribeHook) OnSubscribed(cl *mqtt.Client, pk packets.Packet, reasonCodes []byte) {
+	if cl == nil || cl.Net.Inline {
+		return
+	}
+	for i, sub := range pk.Filters {
+		// Reason codes below 0x80 are granted QoS levels; anything else failed.
+		if i >= len(reasonCodes) || reasonCodes[i] >= packets.ErrUnspecifiedError.Code {
+			continue
+		}
+		h.broker.notifySubscribed(cl.ID, sub.Filter)
+	}
+}
+
+// filterMatchesTopic reports whether an MQTT subscription filter, optionally
+// shared ($share/<group>/<filter>), receives messages published to topic.
+func filterMatchesTopic(filter, topic string) bool {
+	if mqtt.IsSharedFilter(filter) {
+		parts := strings.SplitN(filter, "/", 3)
+		if len(parts) < 3 {
+			return false
+		}
+		filter = parts[2]
+	}
+	// Wildcards in the first level never match topics starting with '$'.
+	if strings.HasPrefix(topic, "$") && (strings.HasPrefix(filter, "+") || strings.HasPrefix(filter, "#")) {
+		return false
+	}
+
+	f := strings.Split(filter, "/")
+	t := strings.Split(topic, "/")
+	for i, level := range f {
+		if level == "#" {
+			return i == len(f)-1
+		}
+		if i >= len(t) {
+			return false
+		}
+		if level != "+" && level != t[i] {
+			return false
+		}
+	}
+	return len(f) == len(t)
 }

@@ -16,17 +16,19 @@ type server struct {
 	tmpl             *Templates
 	store            *Store
 	access           *AccessService
+	dbsync           *DBSync
 	externalAPIToken string
 	sso              *oidcAuthenticator
 	build            buildView
 }
 
-func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *AccessService, externalAPIToken string, sso *oidcAuthenticator) http.Handler {
+func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *AccessService, dbsync *DBSync, externalAPIToken string, sso *oidcAuthenticator) http.Handler {
 	s := &server{
 		logger:           logger,
 		tmpl:             tmpl,
 		store:            store,
 		access:           access,
+		dbsync:           dbsync,
 		externalAPIToken: externalAPIToken,
 		sso:              sso,
 		build:            buildViewFor(currentBuildIdentity()),
