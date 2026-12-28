@@ -87,6 +87,7 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 		r.With(canRemove).Post("/htmx/cards/{id}/suspend", s.handleCardSuspend)
 		r.With(canRemove).Post("/htmx/cards/{id}/reactivate", s.handleCardReactivate)
 		r.Post("/htmx/account/password", s.handlePasswordChange)
+		r.Post("/htmx/account/sessions/revoke-others", s.handleRevokeOtherSessions)
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.RequireAdmin)
