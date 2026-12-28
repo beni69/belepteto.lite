@@ -114,6 +114,6 @@
     {{template "content" .}}
   </main>
   {{template "door-open-control" .}}
-  <small class="build-version" title="Commit {{.Build.Commit}}">{{.Build.Version}}</small>
+  <small class="build-version" title="Commit {{.Build.Commit}}">{{.Build.Version}} · {{if .Advanced}}Advanced{{else}}Simple{{end}} mode</small>
 </body>
 </html>{{end}}

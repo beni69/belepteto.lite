@@ -25,6 +25,7 @@ type config struct {
 	mqttAddr               string
 	controllerID           string
 	externalAPIAccessToken string
+	advancedMode           string
 	sso                    ssoConfig
 }
 
@@ -37,6 +38,7 @@ func loadConfig() config {
 		mqttAddr:               envOr("BELEPTETO_MQTT_ADDR", ":1883"),
 		controllerID:           envOr("BELEPTETO_CONTROLLER_ID", "1619"),
 		externalAPIAccessToken: strings.TrimSpace(os.Getenv("EXTERNAL_API_ACCESS_TOKEN")),
+		advancedMode:           os.Getenv(advancedModeEnv),
 		sso: ssoConfig{
 			issuerURL:       os.Getenv("ISSUER_URL"),
 			wellKnownURL:    os.Getenv("WELL_KNOWN_URL"),
@@ -123,12 +125,26 @@ func loadDotEnv() error {
 
 func run(logger *slog.Logger) error {
 	cfg := loadConfig()
+	advancedRequested, err := parseAdvancedMode(cfg.advancedMode)
+	if err != nil {
+		return err
+	}
 
 	store, err := OpenStore(cfg.dbPath)
 	if err != nil {
 		return err
 	}
 	logger.Info("database ready", "path", cfg.dbPath)
+
+	advanced, err := store.ResolveAdvancedMode(advancedRequested)
+	if err != nil {
+		return err
+	}
+	logger.Info("app mode", "advanced", advanced, "requested", advancedRequested)
+	if !advanced && cfg.externalAPIAccessToken != "" {
+		logger.Warn("EXTERNAL_API_ACCESS_TOKEN is set, but the external access API is only available in advanced mode",
+			"enable_with", advancedModeEnv+"=true")
+	}
 
 	if err := seedAdmin(logger, store, cfg); err != nil {
 		return err
@@ -169,7 +185,7 @@ func run(logger *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              cfg.httpAddr,
-		Handler:           newRouter(logger, tmpl, store, access, dbsync, cfg.externalAPIAccessToken, sso),
+		Handler:           newRouter(logger, tmpl, store, access, dbsync, cfg.externalAPIAccessToken, sso, advanced),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

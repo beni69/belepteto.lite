@@ -29,7 +29,7 @@ func authTestServerWithServices(t *testing.T) (*httptest.Server, *Store, testSer
 	}
 	store := newTestStore(t)
 	svc := newTestServices(t, store)
-	srv := httptest.NewServer(newRouter(logger, tmpl, store, svc.access, svc.dbsync, "", nil))
+	srv := httptest.NewServer(newRouter(logger, tmpl, store, svc.access, svc.dbsync, "", nil, true))
 	t.Cleanup(srv.Close)
 	return srv, store, svc
 }

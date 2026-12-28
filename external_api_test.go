@@ -21,7 +21,7 @@ func externalAPITestServer(t *testing.T, token string) (*httptest.Server, *Store
 	}
 	store := newTestStore(t)
 	svc := newTestServices(t, store)
-	srv := httptest.NewServer(newRouter(logger, tmpl, store, svc.access, svc.dbsync, token, nil))
+	srv := httptest.NewServer(newRouter(logger, tmpl, store, svc.access, svc.dbsync, token, nil, true))
 	t.Cleanup(srv.Close)
 	return srv, store
 }

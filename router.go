@@ -19,10 +19,11 @@ type server struct {
 	dbsync           *DBSync
 	externalAPIToken string
 	sso              *oidcAuthenticator
+	advanced         bool
 	build            buildView
 }
 
-func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *AccessService, dbsync *DBSync, externalAPIToken string, sso *oidcAuthenticator) http.Handler {
+func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *AccessService, dbsync *DBSync, externalAPIToken string, sso *oidcAuthenticator, advanced bool) http.Handler {
 	s := &server{
 		logger:           logger,
 		tmpl:             tmpl,
@@ -31,6 +32,7 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 		dbsync:           dbsync,
 		externalAPIToken: externalAPIToken,
 		sso:              sso,
+		advanced:         advanced,
 		build:            buildViewFor(currentBuildIdentity()),
 	}
 
@@ -45,12 +47,15 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 	r.Get("/manifest.webmanifest", handleManifest)
 
 	// Machine-to-machine API. Every endpoint in this group requires the
-	// configured external bearer token.
-	r.Route("/api/v1", func(r chi.Router) {
-		r.Use(s.RequireExternalAPIToken)
-		r.Put("/access-grant-sets", s.handleExternalAccessGrantSetPut)
-		r.Get("/access-grant-sets", s.handleExternalAccessGrantSetGet)
-	})
+	// configured external bearer token. It only manages time-limited access, so
+	// it does not exist in simple mode.
+	if s.advanced {
+		r.Route("/api/v1", func(r chi.Router) {
+			r.Use(s.RequireExternalAPIToken)
+			r.Put("/access-grant-sets", s.handleExternalAccessGrantSetPut)
+			r.Get("/access-grant-sets", s.handleExternalAccessGrantSetGet)
+		})
+	}
 
 	staticFS, _ := fs.Sub(frontend.FS, "static")
 	r.Handle("/static/*", http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))))
@@ -84,10 +89,6 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 
 			r.Get("/htmx/admin/users", s.handleAdminUserList)
 			r.Post("/htmx/admin/users", s.handleAdminUserCreate)
-			r.Get("/htmx/admin/access-grant-users", s.handleAdminAccessGrantUsers)
-			r.Get("/htmx/admin/recurring-schedules", s.handleAdminRecurringScheduleList)
-			r.Post("/htmx/admin/recurring-schedules", s.handleAdminRecurringScheduleCreate)
-			r.Post("/htmx/admin/recurring-schedules/{id}/revoke", s.handleAdminRecurringScheduleRevoke)
 			r.Post("/htmx/admin/users/{id}/activate", s.handleAdminUserActivate)
 			r.Post("/htmx/admin/users/{id}/deactivate", s.handleAdminUserDeactivate)
 			r.Post("/htmx/admin/users/{id}/admin", s.handleAdminUserSetAdmin)
@@ -96,15 +97,25 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 			r.Get("/htmx/admin/users/{userID}/cards", s.handleAdminUserCards)
 			r.Post("/htmx/admin/users/{userID}/cards/{cardID}/relabel", s.handleAdminCardRelabel)
 			r.Delete("/htmx/admin/users/{userID}/cards/{cardID}", s.handleAdminCardDelete)
-			r.Post("/htmx/admin/users/{id}/scheduled-access", s.handleAdminUserScheduledAccess)
-			r.Post("/htmx/admin/users/{id}/permanent-access", s.handleAdminUserPermanentAccess)
-
-			r.Get("/htmx/admin/access-grants", s.handleAdminAccessGrantList)
-			r.Post("/htmx/admin/access-grants", s.handleAdminAccessGrantCreate)
-			r.Post("/htmx/admin/access-grants/{id}/revoke", s.handleAdminAccessGrantRevoke)
 
 			r.Get("/htmx/admin/logs/entries", s.handleAdminEntryLog)
 			r.Get("/htmx/admin/logs/cardreads", s.handleAdminCardReadLog)
+
+			// Time-limited access. Leaving these routes out of simple mode is
+			// what keeps every user permanently allowed there.
+			if s.advanced {
+				r.Post("/htmx/admin/users/{id}/scheduled-access", s.handleAdminUserScheduledAccess)
+				r.Post("/htmx/admin/users/{id}/permanent-access", s.handleAdminUserPermanentAccess)
+
+				r.Get("/htmx/admin/access-grant-users", s.handleAdminAccessGrantUsers)
+				r.Get("/htmx/admin/access-grants", s.handleAdminAccessGrantList)
+				r.Post("/htmx/admin/access-grants", s.handleAdminAccessGrantCreate)
+				r.Post("/htmx/admin/access-grants/{id}/revoke", s.handleAdminAccessGrantRevoke)
+
+				r.Get("/htmx/admin/recurring-schedules", s.handleAdminRecurringScheduleList)
+				r.Post("/htmx/admin/recurring-schedules", s.handleAdminRecurringScheduleCreate)
+				r.Post("/htmx/admin/recurring-schedules/{id}/revoke", s.handleAdminRecurringScheduleRevoke)
+			}
 		})
 	})
 
@@ -147,6 +158,7 @@ func (s *server) canOpenDoorForPage(user *User) bool {
 
 func (s *server) render(w http.ResponseWriter, name string, data map[string]any) {
 	data["Build"] = s.build
+	data["Advanced"] = s.advanced
 	if err := s.tmpl.Page(w, name, data); err != nil {
 		s.logger.Error("render page", "page", name, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
