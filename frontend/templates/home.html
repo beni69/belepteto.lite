@@ -11,12 +11,16 @@
       <span class="panel-header-icon"><svg class="icon" aria-hidden="true"><use href="#icon-card-plus"></use></svg></span>
       <h2>Pair a card</h2>
     </header>
+    {{if .CanPair}}
     <p>Put the reader into pairing mode, then swipe the card you want to add.</p>
     <div id="pair-area" class="pair-area">
       <button class="button-with-icon" hx-post="/htmx/cards/pair" hx-target="#pair-area" hx-swap="outerHTML">
         <svg class="icon" aria-hidden="true"><use href="#icon-card-plus"></use></svg><span>Pair a card</span>
       </button>
     </div>
+    {{else}}
+    <p class="empty-state"><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg>Only an administrator can add cards to your account.</p>
+    {{end}}
   </article>
 
   <section id="card-list" class="panel card-list-panel" hx-get="/htmx/cards" hx-trigger="load" hx-swap="outerHTML">

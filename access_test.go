@@ -418,6 +418,41 @@ func TestPairingTimeout(t *testing.T) {
 	})
 }
 
+// The policy is checked when pairing starts and again when the card is scanned,
+// since an administrator may change it in between.
+func TestPairingFollowsCardPolicy(t *testing.T) {
+	f := newAccessFixture(t)
+	u := seedUser(t, f.store, "u@example.com", "pw", false)
+
+	f.access.StartPairing(u.ID)
+	waitFor(t, f.cmd) // alternativeColorOn
+	blocked := defaultCardPolicy()
+	blocked.Users.Pair = false
+	setCardPolicy(t, f.store, blocked)
+	f.sendCardRead(t, `{"cards":[{"cardID":"aa:bb:cc:01"}],"id":1,"timestamp":0}`)
+	if got := waitFor(t, f.door); got != "ignore 1" {
+		t.Fatalf("doorControl = %q, want %q", got, "ignore 1")
+	}
+	waitFor(t, f.cmd) // alternativeColorOff
+	if st := f.access.PairingStatusFor(u.ID); st.State != PairingDenied {
+		t.Fatalf("state after the policy changed = %q, want denied", st.State)
+	}
+
+	// A denied start leaves the reader alone, so an admin can pair right after.
+	f.access.StartPairing(u.ID)
+	if st := f.access.PairingStatusFor(u.ID); st.State != PairingDenied {
+		t.Fatalf("own pairing state = %q, want denied", st.State)
+	}
+	f.access.StartAdminPairing(u.ID)
+	if got := waitFor(t, f.cmd); got != CmdAlternativeColorOn {
+		t.Fatalf("command = %q, want %q", got, CmdAlternativeColorOn)
+	}
+	f.sendCardRead(t, `{"cards":[{"cardID":"aa:bb:cc:01"}],"id":2,"timestamp":0}`)
+	waitForCondition(t, func() bool {
+		return f.access.PairingStatusFor(u.ID).State == PairingPaired
+	})
+}
+
 // waitForCondition polls fn until it returns true or a short deadline passes.
 func waitForCondition(t *testing.T, fn func() bool) {
 	t.Helper()

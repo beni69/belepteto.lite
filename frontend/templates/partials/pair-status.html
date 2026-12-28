@@ -21,7 +21,7 @@
       <svg class="icon" aria-hidden="true"><use href="#icon-card-plus"></use></svg><span>Pair a card</span>
     </button>
   {{else}}
-    {{/* timeout, duplicate, error */}}
+    {{/* timeout, duplicate, denied, error */}}
     <p class="status-message status-error" role="alert"><svg class="icon" aria-hidden="true"><use href="#icon-x-circle"></use></svg>{{.Message}}</p>
     <button type="button" class="button-with-icon" hx-post="/htmx/cards/pair" hx-target="#pair-area" hx-swap="outerHTML">
       <svg class="icon" aria-hidden="true"><use href="#icon-card-plus"></use></svg><span>Try again</span>

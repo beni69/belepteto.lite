@@ -11,10 +11,13 @@ type User struct {
 	Admin           bool    `gorm:"not null;default:false"`
 	Active          bool    `gorm:"not null;default:true"`
 	PermanentAccess bool    `gorm:"not null;default:true"`
-	CreatedAt       time.Time
-	Cards           []Card        `gorm:"constraint:OnDelete:CASCADE"`
-	Sessions        []Session     `gorm:"constraint:OnDelete:CASCADE"`
-	AccessGrants    []AccessGrant `gorm:"constraint:OnDelete:CASCADE"`
+	// CardOverrides holds this user's exceptions to the role defaults in
+	// CardPolicy.
+	CardOverrides CardOverrides `gorm:"embedded;embeddedPrefix:card_override_"`
+	CreatedAt     time.Time
+	Cards         []Card        `gorm:"constraint:OnDelete:CASCADE"`
+	Sessions      []Session     `gorm:"constraint:OnDelete:CASCADE"`
+	AccessGrants  []AccessGrant `gorm:"constraint:OnDelete:CASCADE"`
 }
 
 type Session struct {

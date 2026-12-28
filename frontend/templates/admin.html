@@ -92,6 +92,40 @@
     </div>
   </details>
 
+  <details class="panel admin-section">
+    <summary class="panel-header">
+      <span class="panel-header-icon"><svg class="icon" aria-hidden="true"><use href="#icon-card"></use></svg></span>
+      <h2>Card settings</h2>
+    </summary>
+    <p class="panel-description">
+      Choose what people may do with their own cards. You can make exceptions for
+      a person in the people list. Admins can always manage everyone's cards there.
+    </p>
+    <form class="form-stack" hx-post="/htmx/admin/card-policy" hx-target="#card-policy-result" hx-swap="innerHTML">
+      <div class="form-grid form-grid-two">
+        <fieldset class="permission-fieldset toggle-stack">
+          <legend>Users</legend>
+          <label class="toggle-row"><input type="checkbox" name="users_pair" role="switch" {{if .CardPolicy.Users.Pair}}checked{{end}}>Pair new cards</label>
+          <label class="toggle-row"><input type="checkbox" name="users_manage" role="switch" {{if .CardPolicy.Users.Manage}}checked{{end}}>Label, suspend, and reactivate</label>
+          <label class="toggle-row"><input type="checkbox" name="users_remove" role="switch" {{if .CardPolicy.Users.Remove}}checked{{end}}>Remove cards</label>
+        </fieldset>
+        <fieldset class="permission-fieldset toggle-stack">
+          <legend>Admins</legend>
+          <label class="toggle-row"><input type="checkbox" name="admins_pair" role="switch" {{if .CardPolicy.Admins.Pair}}checked{{end}}>Pair new cards</label>
+          <label class="toggle-row"><input type="checkbox" name="admins_manage" role="switch" {{if .CardPolicy.Admins.Manage}}checked{{end}}>Label, suspend, and reactivate</label>
+          <label class="toggle-row"><input type="checkbox" name="admins_remove" role="switch" {{if .CardPolicy.Admins.Remove}}checked{{end}}>Remove cards</label>
+        </fieldset>
+      </div>
+      <label>
+        Active cards allowed per person
+        <input type="number" name="max_active_cards" min="0" step="1" value="{{.CardPolicy.MaxActiveCards}}" required>
+      </label>
+      <small class="field-note">0 means no limit. Suspended cards do not count. Lowering the limit never changes existing cards; people over it are marked in the people list.</small>
+      <button type="submit" class="button-with-icon"><svg class="icon" aria-hidden="true"><use href="#icon-card"></use></svg><span>Save card settings</span></button>
+    </form>
+    <div id="card-policy-result" class="user-create-result" aria-live="polite"></div>
+  </details>
+
   {{if .Advanced}}
   <details class="panel admin-section">
     <summary class="panel-header">

@@ -21,6 +21,7 @@ const (
 	PairingTimeout   PairingState = "timeout"
 	PairingDuplicate PairingState = "duplicate"
 	PairingBusy      PairingState = "busy"
+	PairingDenied    PairingState = "denied"
 	PairingError     PairingState = "error"
 )
 
@@ -50,7 +51,8 @@ type AccessService struct {
 }
 
 type pairingSession struct {
-	userID uint
+	userID  uint
+	byAdmin bool
 }
 
 func NewAccessService(store *Store, broker *Broker, topics ControllerTopics, logger *slog.Logger) *AccessService {
@@ -129,16 +131,33 @@ func (a *AccessService) Close() {
 	}
 }
 
-// StartPairing begins a pairing session for userID. If a session is already
-// active (for anyone), the request is rejected as busy.
+// StartPairing begins a pairing session in which userID adds a card to their own
+// account. It is denied if the card policy does not allow that. If a session is
+// already active (for anyone), the request is rejected as busy.
 func (a *AccessService) StartPairing(userID uint) {
+	a.startPairing(pairingSession{userID: userID})
+}
+
+// StartAdminPairing is StartPairing on behalf of an administrator, for whom only
+// the active-card limit applies.
+func (a *AccessService) StartAdminPairing(userID uint) {
+	a.startPairing(pairingSession{userID: userID, byAdmin: true})
+}
+
+func (a *AccessService) startPairing(session pairingSession) {
+	userID := session.userID
+	if err := a.store.CheckCardPairing(userID, session.byAdmin); err != nil {
+		a.setResult(userID, a.pairingFailure(err))
+		return
+	}
+
 	a.mu.Lock()
 	if a.pairing != nil {
 		a.mu.Unlock()
 		a.setResult(userID, PairingStatus{State: PairingBusy, Message: "The reader is busy with another pairing. Try again shortly."})
 		return
 	}
-	a.pairing = &pairingSession{userID: userID}
+	a.pairing = &session
 	a.lastResult[userID] = PairingStatus{State: PairingWaiting, Message: "Waiting for a card swipe…"}
 	a.timer = time.AfterFunc(a.timeout, func() { a.onTimeout(userID) })
 	a.mu.Unlock()
@@ -147,6 +166,21 @@ func (a *AccessService) StartPairing(userID uint) {
 		a.logger.Error("publish alternativeColorOn", "err", err)
 	}
 	a.logger.Info("pairing started", "user", userID)
+}
+
+// pairingFailure describes why a card could not be paired.
+func (a *AccessService) pairingFailure(err error) PairingStatus {
+	switch {
+	case errors.Is(err, ErrCardPairingDisabled):
+		return PairingStatus{State: PairingDenied, Message: "An administrator has turned off adding cards for this account."}
+	case errors.Is(err, ErrCardLimitReached):
+		return PairingStatus{State: PairingDenied, Message: "This account has reached its active card limit. Remove or suspend a card first."}
+	case errors.Is(err, ErrDuplicate):
+		return PairingStatus{State: PairingDuplicate, Message: "That card is already registered."}
+	default:
+		a.logger.Error("pair card", "err", err)
+		return PairingStatus{State: PairingError, Message: "Could not complete pairing. Try again."}
+	}
 }
 
 func (a *AccessService) onTimeout(userID uint) {
@@ -212,7 +246,7 @@ func (a *AccessService) onCardRead(_ string, payload []byte) {
 	a.mu.Unlock()
 
 	if pairing != nil {
-		a.handlePairingRead(pairing.userID, msg)
+		a.handlePairingRead(*pairing, msg)
 	} else {
 		a.handleAccessRead(msg, received)
 	}
@@ -291,7 +325,8 @@ func (a *AccessService) handleAccessRead(msg CardReadMsg, received time.Time) {
 }
 
 // handlePairingRead assigns the first scanned card to the pairing user.
-func (a *AccessService) handlePairingRead(userID uint, msg CardReadMsg) {
+func (a *AccessService) handlePairingRead(session pairingSession, msg CardReadMsg) {
+	userID := session.userID
 	uid := msg.Cards[0].CardID
 
 	// Tell the controller to do nothing with this read (no open, no deny, no
@@ -303,20 +338,8 @@ func (a *AccessService) handlePairingRead(userID uint, msg CardReadMsg) {
 		a.endPairing()
 	}()
 
-	exists, err := a.store.CardExistsByUID(uid)
-	if err != nil {
-		a.logger.Error("pairing duplicate check", "err", err)
-		a.setResult(userID, PairingStatus{State: PairingError, Message: "Could not complete pairing. Try again."})
-		return
-	}
-	if exists {
-		a.setResult(userID, PairingStatus{State: PairingDuplicate, Message: "That card is already registered."})
-		return
-	}
-
-	if err := a.store.CreateCard(&Card{UserID: userID, CardUID: uid, Active: true}); err != nil {
-		a.logger.Error("pairing create card", "err", err)
-		a.setResult(userID, PairingStatus{State: PairingError, Message: "Could not save the card. Try again."})
+	if err := a.store.PairCard(userID, uid, session.byAdmin); err != nil {
+		a.setResult(userID, a.pairingFailure(err))
 		return
 	}
 	a.setResult(userID, PairingStatus{State: PairingPaired, Message: "Card paired successfully."})
