@@ -19,7 +19,7 @@ func newTestServer(t *testing.T) *httptest.Server {
 	}
 	store := newTestStore(t)
 	svc := newTestServices(t, store)
-	srv := httptest.NewServer(newRouter(logger, tmpl, store, svc.access, svc.dbsync, "", nil))
+	srv := httptest.NewServer(newRouter(logger, tmpl, store, svc.access, svc.dbsync, "", nil, true))
 	t.Cleanup(srv.Close)
 	return srv
 }
@@ -138,7 +138,7 @@ func TestLoginPageRenders(t *testing.T) {
 	if !strings.Contains(string(body), `href="/manifest.webmanifest"`) || !strings.Contains(string(body), `src="/static/assets/logo/Logo.gif"`) {
 		t.Errorf("login page missing PWA or animated logo metadata")
 	}
-	if !strings.Contains(string(body), `class="build-version"`) || !strings.Contains(string(body), ">dev</small>") {
+	if !strings.Contains(string(body), `class="build-version"`) || !strings.Contains(string(body), ">dev · Advanced mode</small>") {
 		t.Errorf("login page missing development build version")
 	}
 	if strings.Contains(string(body), defaultSSOLoginButtonText) || strings.Contains(string(body), "/sso/login") {

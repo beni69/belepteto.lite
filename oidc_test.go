@@ -556,7 +556,7 @@ func newOIDCTestServer(t *testing.T, provider *fakeOIDCProvider, buttonText stri
 		listener.Close()
 		t.Fatalf("configure test OIDC: %v", err)
 	}
-	srv := httptest.NewUnstartedServer(newRouter(logger, tmpl, store, svc.access, svc.dbsync, "", sso))
+	srv := httptest.NewUnstartedServer(newRouter(logger, tmpl, store, svc.access, svc.dbsync, "", sso, true))
 	srv.Listener = listener
 	srv.Start()
 	t.Cleanup(srv.Close)

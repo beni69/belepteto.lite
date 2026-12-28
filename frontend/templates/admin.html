@@ -30,6 +30,7 @@
           Grant admin privileges
         </label>
       </fieldset>
+      {{if .Advanced}}
       <fieldset class="permission-fieldset">
         <label class="toggle-row">
           <input type="checkbox" name="permanent_access" role="switch" checked>
@@ -37,6 +38,7 @@
         </label>
         <small class="field-note">Turn this off to allow entry only during saved time windows.</small>
       </fieldset>
+      {{end}}
       <button type="submit" class="button-with-icon"><svg class="icon" aria-hidden="true"><use href="#icon-user-plus"></use></svg><span>Register user</span></button>
     </form>
     <div id="user-create-result" class="user-create-result" aria-live="polite"></div>
@@ -47,7 +49,7 @@
       <span class="panel-header-icon"><svg class="icon" aria-hidden="true"><use href="#icon-users"></use></svg></span>
       <h2>People</h2>
     </summary>
-    <form id="user-list-filters" class="user-list-filters"
+    <form id="user-list-filters" class="user-list-filters{{if not .Advanced}} is-simple{{end}}"
           hx-get="/htmx/admin/users" hx-target="#user-list-results" hx-swap="innerHTML"
           hx-trigger="input delay:300ms, change" hx-sync="#user-list-results:replace">
       <label class="user-filter-search">
@@ -70,6 +72,7 @@
           <option value="user">Users</option>
         </select>
       </label>
+      {{if .Advanced}}
       <label>
         Door access
         <select name="access">
@@ -78,6 +81,7 @@
           <option value="scheduled">Scheduled only</option>
         </select>
       </label>
+      {{end}}
       <button type="reset" class="secondary outline button-compact"
               hx-on:click="setTimeout(() => htmx.trigger(this.form, 'change'), 0)">Reset filters</button>
     </form>
@@ -88,6 +92,7 @@
     </div>
   </details>
 
+  {{if .Advanced}}
   <details class="panel admin-section">
     <summary class="panel-header">
       <span class="panel-header-icon"><svg class="icon" aria-hidden="true"><use href="#icon-calendar"></use></svg></span>
@@ -182,6 +187,7 @@
       </div>
     </details>
   </details>
+  {{end}}
 
   <details class="panel admin-section">
     <summary class="panel-header">

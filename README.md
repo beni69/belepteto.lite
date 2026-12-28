@@ -8,8 +8,9 @@ just card reads, door open/deny, and card pairing for a single door.
 ## What it does
 
 - **Admins** register and deactivate users and review access logs.
-- **Admins** can set people to always-allowed or time-limited entry, and manage
-  multiple scheduled entry windows.
+- **Admins** can, in [advanced mode](#simple-and-advanced-mode), set people to
+  always-allowed or time-limited entry, and manage multiple scheduled entry
+  windows.
 - **Users** pair cards to themselves from the web UI and manage their labels.
 - A **door controller** (cardreader hardware) connects over MQTT. When a card
   is read, the server decides open or deny and replies to the controller. All
@@ -57,7 +58,8 @@ All configuration is via environment variables:
 | `BELEPTETO_CONTROLLER_ID` | `1619` | ID of the door controller this instance talks to |
 | `BELEPTETO_ADMIN_EMAIL` | `admin@example.com` | Email for the seeded admin |
 | `BELEPTETO_ADMIN_PASSWORD` | _(random)_ | Password for the seeded admin; random if unset |
-| `EXTERNAL_API_ACCESS_TOKEN` | _(disabled)_ | Bearer token required by the external access API |
+| `BELEPTETO_ADVANCED_MODE` | `false` | Set to `true` to switch permanently to [advanced mode](#simple-and-advanced-mode) |
+| `EXTERNAL_API_ACCESS_TOKEN` | _(disabled)_ | Bearer token required by the external access API (advanced mode only) |
 | `ISSUER_URL` | _(unset)_ | OIDC issuer URL; may be used instead of `WELL_KNOWN_URL` |
 | `WELL_KNOWN_URL` | _(unset)_ | Explicit OIDC discovery document URL; may be used instead of `ISSUER_URL` |
 | `CLIENT_ID` | _(unset)_ | Manually registered OIDC client ID |
@@ -84,6 +86,26 @@ standard `/.well-known/openid-configuration` path is used.
 SSO only links an identity to an existing active local account; it does not
 create users. The first login requires a verified email claim matching that
 account. Later logins use the issuer and OIDC `sub` saved on the local user.
+
+## Simple and advanced mode
+
+The app starts in **simple mode**. Every active user can always open the door,
+and every paired card works until it is removed. There is no temporary access:
+the admin page has no entry windows, recurring schedules, or always-allowed
+setting, and the external API is not served.
+
+**Advanced mode** adds everything under [Time-limited entry](#time-limited-entry),
+including the external API. To enable it, start the app once with
+`BELEPTETO_ADVANCED_MODE=true`. The switch is stored in the database and is
+permanent: removing the variable or setting it to `false` does not switch back.
+Nobody's access changes at the switch; existing users stay always allowed.
+
+A database that already contains a user limited to scheduled times, for example
+from a version without the two modes, is switched to advanced mode
+automatically, so that upgrading never widens anyone's access.
+
+The controller is handled identically in both modes, including the
+[card list sync](#controller-card-list-sync).
 
 ## Connecting a controller
 
@@ -153,6 +175,8 @@ removes that card assignment, so the card can be paired to another user later;
 the stored UID hash is never shown in the UI.
 
 ## Time-limited entry
+
+This section applies to [advanced mode](#simple-and-advanced-mode) only.
 
 Admins can add several independent entry windows for one person from the Admin
 page. Existing users remain always allowed unless an admin changes their

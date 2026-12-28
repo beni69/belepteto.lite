@@ -30,9 +30,9 @@
           {{else}}
             <span class="status-pill status-negative"><svg class="icon" aria-hidden="true"><use href="#icon-x-circle"></use></svg>Inactive</span>
           {{end}}
-          {{if .PermanentAccess}}
+          {{if and .Advanced .PermanentAccess}}
             <span class="status-pill status-info"><svg class="icon" aria-hidden="true"><use href="#icon-door"></use></svg>Always allowed</span>
-          {{else}}
+          {{else if .Advanced}}
             <span class="status-pill status-info"><svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg>Only during listed times</span>
           {{end}}
         </div>
@@ -65,7 +65,7 @@
           </button>
         {{end}}
       {{end}}
-      {{if .PermanentAccess}}
+      {{if and .Advanced .PermanentAccess}}
         <button type="button" class="secondary outline button-with-icon button-compact"
                 hx-post="/htmx/admin/users/{{.ID}}/scheduled-access"
                 hx-target="#user-{{.ID}}"
@@ -73,7 +73,7 @@
                 hx-confirm="{{.Email}} will only be able to enter during saved time windows. Continue?">
           <svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg><span>Use scheduled times</span>
         </button>
-      {{else}}
+      {{else if .Advanced}}
         <button type="button" class="secondary outline button-with-icon button-compact"
                 hx-post="/htmx/admin/users/{{.ID}}/permanent-access"
                 hx-target="#user-{{.ID}}"

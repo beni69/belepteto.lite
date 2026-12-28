@@ -17,6 +17,7 @@ type adminUserView struct {
 	Active          bool
 	PermanentAccess bool
 	CanChangeAdmin  bool
+	Advanced        bool // show the access policy badge and controls
 	CardsExpanded   bool
 	Cards           []adminCardView
 }
@@ -55,7 +56,8 @@ func (s *server) handleAdminUserCreate(w http.ResponseWriter, r *http.Request) {
 	email := strings.TrimSpace(r.FormValue("email"))
 	password := r.FormValue("password")
 	admin := r.FormValue("admin") != ""
-	permanentAccess := r.FormValue("permanent_access") == "on"
+	// Simple mode has no scheduled-only users, so its form has no such switch.
+	permanentAccess := !s.advanced || r.FormValue("permanent_access") == "on"
 
 	if email == "" || password == "" {
 		s.renderUserCreateResult(w, "", "Email and password are required.")
@@ -357,6 +359,7 @@ func (s *server) renderAdminUserRow(w http.ResponseWriter, r *http.Request, user
 	if me := userFromContext(r.Context()); me != nil {
 		view.CanChangeAdmin = me.ID != userID
 	}
+	view.Advanced = s.advanced
 	if err := s.tmpl.Fragment(w, "user-row", view); err != nil {
 		s.logger.Error("render user-row", "user", userID, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -453,6 +456,7 @@ func (s *server) renderUserList(w http.ResponseWriter, r *http.Request, errMsg s
 	for _, user := range users {
 		view := adminUserViewFor(user)
 		view.CanChangeAdmin = user.ID != currentUserID
+		view.Advanced = s.advanced
 		views = append(views, view)
 	}
 	data := map[string]any{"Users": views}
