@@ -7,7 +7,8 @@ just card reads, door open/deny, and card pairing for a single door.
 
 ## What it does
 
-- **Admins** register and deactivate users and review access logs.
+- **Admins** register and deactivate users, and search and export the
+  [access logs](#access-logs-and-csv-export).
 - **Admins** can, in [advanced mode](#simple-and-advanced-mode), set people to
   always-allowed or time-limited entry, and manage multiple scheduled entry
   windows.
@@ -176,6 +177,31 @@ Admins can expand each person's card list to rename a card or unpair it. Unpairi
 removes that card assignment, so the card can be paired to another user later;
 the stored UID hash is never shown in the UI. What people may do with their own
 cards is set in the [card settings](#card-permissions-and-limit).
+
+## Access logs and CSV export
+
+The admin page has two logs: the **entry log** lists authorized entries and
+remote open requests, and **card reads** lists every card presented to the
+reader. Both can be filtered by person and by date and time, and card reads also
+by result. Filters combine, and they stay in effect while paging.
+
+Dates and times in the filters use the browser's time zone, like the times shown
+in the logs. A range includes its start and excludes its end.
+
+**Export CSV** downloads every record that matches the active filters, not only
+the visible page, latest recorded first:
+
+| Column | Content |
+| --- | --- |
+| `timestamp_utc` | When the server recorded the event: RFC 3339 in UTC, to the second, for example `2026-03-03T12:00:00Z` |
+| `user` | Email of the person; empty if the card was not paired to anyone |
+| `card_uid_prefix` | First two characters of the card UID; empty for remote opens |
+| `result` | `accepted` or `denied`; card reads only |
+
+Timestamps are always in UTC, regardless of the time zone used for filtering.
+Exports never contain full card UIDs, UID hashes, or session data. A value that
+starts with `=`, `+`, `-`, or `@` gets a leading `'` so that spreadsheet programs
+do not run it as a formula.
 
 ## Time-limited entry
 

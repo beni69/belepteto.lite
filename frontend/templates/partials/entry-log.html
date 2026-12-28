@@ -1,6 +1,9 @@
 {{define "entry-log"}}
 <div id="entry-log" class="log-region">
-  {{if .Rows}}
+  {{if .Error}}
+    <p class="form-error" role="alert">{{.Error}}</p>
+  {{else if .Rows}}
+    {{template "log-summary" .}}
     <div class="event-list-header entry-event-grid" aria-hidden="true">
       <span>Time</span><span>User</span><span>Card UID prefix</span>
     </div>
@@ -26,7 +29,7 @@
     </ol>
     {{template "pager" .}}
   {{else}}
-    <p class="empty-state"><svg class="icon" aria-hidden="true"><use href="#icon-door"></use></svg>No entries yet.</p>
+    <p class="empty-state"><svg class="icon" aria-hidden="true"><use href="#icon-door"></use></svg>{{if .Filtered}}No entries match these filters.{{else}}No entries yet.{{end}}</p>
   {{end}}
 </div>
 {{end}}

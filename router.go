@@ -109,6 +109,8 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 
 			r.Get("/htmx/admin/logs/entries", s.handleAdminEntryLog)
 			r.Get("/htmx/admin/logs/cardreads", s.handleAdminCardReadLog)
+			r.Get("/admin/logs/entries.csv", s.handleAdminEntryExport)
+			r.Get("/admin/logs/cardreads.csv", s.handleAdminCardReadExport)
 
 			// Time-limited access. Leaving these routes out of simple mode is
 			// what keeps every user permanently allowed there.
