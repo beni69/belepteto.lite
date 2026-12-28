@@ -282,9 +282,10 @@ controller cannot check their entry windows.
   `dbPush` reply, and compares it with the allowed cards. It then sends
   `delete <uid>` for extra cards and `add <uid>` for missing ones. A complete
   dump that arrives without a `get` is reconciled too.
-- **Immediate revocation**: unpairing a card, deactivating a user, or switching
-  them to time-limited access sends `delete <uid>` right away. Cards that become
-  allowed are added at the next reconcile.
+- **Immediate revocation**: unpairing or suspending a card, deactivating a user,
+  or switching them to time-limited access sends `delete <uid>` right away.
+  Cards that become allowed, including reactivated ones, are added at the next
+  reconcile.
 - **Cards paired before this feature** only have a stored hash, so the server
   cannot send their UID yet. The UID is captured the next time the card is
   scanned, and the card is added at the next reconcile. Until then, such a card

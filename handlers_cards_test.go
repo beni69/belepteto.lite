@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -151,6 +152,43 @@ func TestAdminSuspensionCannotBeOverriddenByCardOwner(t *testing.T) {
 	cards, err = store.CardsByUser(owner.ID)
 	if err != nil || len(cards) != 1 || !cards[0].Active || cards[0].AdminSuspended {
 		t.Fatalf("card after admin reactivation = %+v, err = %v", cards, err)
+	}
+}
+
+func TestAdminCanBlockCardSuspendedByOwner(t *testing.T) {
+	srv, store := authTestServer(t)
+	seedUser(t, store, "admin@example.com", "pw", true)
+	owner := seedUser(t, store, "owner@example.com", "pw", false)
+	card := seedCard(t, store, owner.ID, "aa:bb:cc:04", "keychain")
+	if _, err := store.SetUserCardActive(owner.ID, card.ID, false); err != nil {
+		t.Fatalf("owner suspend card: %v", err)
+	}
+	admin := login(t, srv, "admin@example.com", "pw")
+	cardsPath := fmt.Sprintf("/htmx/admin/users/%d/cards", owner.ID)
+	suspendPath := fmt.Sprintf("%s/%d/suspend", cardsPath, card.ID)
+	reactivatePath := fmt.Sprintf("%s/%d/reactivate", cardsPath, card.ID)
+
+	resp, err := admin.Get(srv.URL + cardsPath)
+	if err != nil {
+		t.Fatalf("list cards: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(body), suspendPath) || !strings.Contains(string(body), reactivatePath) {
+		t.Fatalf("owner-suspended card should offer suspend and reactivate: %s", body)
+	}
+
+	resp, err = admin.PostForm(srv.URL+suspendPath, url.Values{})
+	if err != nil {
+		t.Fatalf("admin suspend card: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(body), suspendPath) || !strings.Contains(string(body), reactivatePath) {
+		t.Fatalf("admin suspend response = %d/%s", resp.StatusCode, body)
+	}
+	if _, err := store.SetUserCardActive(owner.ID, card.ID, true); !errors.Is(err, ErrCardSuspendedByAdmin) {
+		t.Fatalf("owner reactivation err = %v, want ErrCardSuspendedByAdmin", err)
 	}
 }
 

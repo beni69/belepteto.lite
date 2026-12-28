@@ -59,7 +59,8 @@ func (s *server) setOwnCardActive(w http.ResponseWriter, r *http.Request, active
 		http.Error(w, "bad card id", http.StatusBadRequest)
 		return
 	}
-	if err := s.store.SetUserCardActive(u.ID, uint(id), active); err != nil {
+	card, err := s.store.SetUserCardActive(u.ID, uint(id), active)
+	if err != nil {
 		switch {
 		case errors.Is(err, ErrNotFound):
 			http.Error(w, "card not found", http.StatusNotFound)
@@ -70,6 +71,11 @@ func (s *server) setOwnCardActive(w http.ResponseWriter, r *http.Request, active
 			http.Error(w, "internal error", http.StatusInternalServerError)
 		}
 		return
+	}
+	// A suspended card must also leave the controller's offline list. Adding it
+	// back after reactivation waits for the next reconcile.
+	if !active {
+		s.dbsync.RevokeCard(card)
 	}
 	s.renderCardList(w, u.ID, "")
 }

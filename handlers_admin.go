@@ -315,7 +315,8 @@ func (s *server) setAdminUserCardActive(w http.ResponseWriter, r *http.Request, 
 	if !ok {
 		return
 	}
-	if err := s.store.SetAdminUserCardActive(userID, cardID, active); err != nil {
+	card, err := s.store.SetAdminUserCardActive(userID, cardID, active)
+	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			http.Error(w, "card not found", http.StatusNotFound)
 			return
@@ -323,6 +324,11 @@ func (s *server) setAdminUserCardActive(w http.ResponseWriter, r *http.Request, 
 		s.logger.Error("set admin card active", "user", userID, "card", cardID, "active", active, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
+	}
+	// A suspended card must also leave the controller's offline list. Adding it
+	// back after reactivation waits for the next reconcile.
+	if !active {
+		s.dbsync.RevokeCard(card)
 	}
 	s.renderAdminUserCards(w, userID)
 }

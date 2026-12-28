@@ -133,18 +133,19 @@
                    aria-label="Label for card {{.CardUIDPrefix}}" hx-trigger="change">
           </form>
           <div class="admin-card-actions">
-            {{if .Active}}
-              <button type="button" class="secondary outline button-danger button-with-icon button-compact"
-                      hx-post="/htmx/admin/users/{{$.ID}}/cards/{{.ID}}/suspend"
-                      hx-target="#admin-user-cards-{{$.ID}}" hx-swap="outerHTML"
-                      hx-confirm="Suspend card {{.CardUIDPrefix}} for {{$.Email}}?">
-                <svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span>Suspend</span>
-              </button>
-            {{else}}
+            {{if not .Active}}
               <button type="button" class="secondary outline button-with-icon button-compact"
                       hx-post="/htmx/admin/users/{{$.ID}}/cards/{{.ID}}/reactivate"
                       hx-target="#admin-user-cards-{{$.ID}}" hx-swap="outerHTML">
                 <svg class="icon" aria-hidden="true"><use href="#icon-check-circle"></use></svg><span>Reactivate</span>
+              </button>
+            {{end}}
+            {{if not .AdminSuspended}}
+              <button type="button" class="secondary outline button-danger button-with-icon button-compact"
+                      hx-post="/htmx/admin/users/{{$.ID}}/cards/{{.ID}}/suspend"
+                      hx-target="#admin-user-cards-{{$.ID}}" hx-swap="outerHTML"
+                      hx-confirm="Suspend card {{.CardUIDPrefix}} for {{$.Email}}? Only an administrator can reactivate it.">
+                <svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span>Suspend</span>
               </button>
             {{end}}
             <button type="button" class="secondary outline button-danger button-with-icon button-compact"

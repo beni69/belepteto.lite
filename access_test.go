@@ -123,7 +123,7 @@ func TestSuspendedCardIsDeniedWithoutDeletingCardOrHistory(t *testing.T) {
 	if got := waitFor(t, f.door); got != "open 991" {
 		t.Fatalf("initial doorControl = %q, want %q", got, "open 991")
 	}
-	if err := f.store.SetUserCardActive(user.ID, card.ID, false); err != nil {
+	if _, err := f.store.SetUserCardActive(user.ID, card.ID, false); err != nil {
 		t.Fatalf("suspend card: %v", err)
 	}
 
