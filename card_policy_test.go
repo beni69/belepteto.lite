@@ -202,8 +202,8 @@ func TestLoweringLimitKeepsCardsAndMarksAccount(t *testing.T) {
 	if got := activeCardCount(t, store, user.ID); got != 2 {
 		t.Fatalf("lowering the limit left %d active cards, want 2", got)
 	}
-	if _, _, err := store.ActiveCardOwner("aa:02"); err != nil {
-		t.Errorf("a card over the limit should still open the door: %v", err)
+	if card, _, err := store.CardOwner("aa:02"); err != nil || card.Suspended() {
+		t.Errorf("a card over the limit should still open the door: %+v, %v", card, err)
 	}
 	if body := getBody(t, admin, srv.URL+"/htmx/admin/users"); !strings.Contains(body, "Over limit: 2 active, 1 allowed") {
 		t.Errorf("people list should mark the account: %s", body)

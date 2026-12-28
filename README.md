@@ -163,6 +163,8 @@ An unregistered card yields `deny 42`; a card paired to an active user yields
    time; time-limited users need a current entry window (`valid_from <= now <
    valid_until`). The server then publishes `open <id>` and records an **entry**,
    or publishes `deny <id>`. Every scan is recorded as a **card read**.
+   Denied reads also show whose card it was, including suspended cards and cards
+   of deactivated users; only unpaired cards are logged as unknown.
 4. Signed-in users with current door access can also use the floating remote-open
    control. It requires a two-press confirmation, and the server checks access
    again immediately before publishing the plain `open` command. The web log

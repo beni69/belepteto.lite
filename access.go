@@ -271,15 +271,19 @@ func (a *AccessService) handleAccessRead(msg CardReadMsg, received time.Time) {
 	var matchedCardUID string
 
 	for _, sc := range msg.Cards {
-		_, user, err := a.store.ActiveCardOwner(sc.CardID)
+		card, user, err := a.store.CardOwner(sc.CardID)
 		var uid *uint
 		accepted := false
 		if err == nil {
+			// Log the owner even if the read is denied, so that the log shows
+			// whose suspended card was tried.
 			uid = &user.ID
-			accepted, err = a.userHasDoorAccess(user, received)
-			if err != nil {
-				a.logger.Error("check scheduled access", "user", user.ID, "err", err)
-				accepted = false
+			if !card.Suspended() {
+				accepted, err = a.userHasDoorAccess(user, received)
+				if err != nil {
+					a.logger.Error("check scheduled access", "user", user.ID, "err", err)
+					accepted = false
+				}
 			}
 			if accepted {
 				anyMatch = true

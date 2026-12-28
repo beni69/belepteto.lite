@@ -515,13 +515,12 @@ func (s *Store) UserCardPlainUIDs(userID uint) ([]string, error) {
 	return uids, err
 }
 
-// ActiveCardOwner returns the active user who owns an active card matching the
-// given UID after normalization. Returns ErrNotFound if there is no match, the
-// card is inactive, or the owner is inactive.
-func (s *Store) ActiveCardOwner(uid string) (*Card, *User, error) {
+// CardOwner returns the card matching the given UID after normalization and the
+// user it is assigned to, or ErrNotFound. It also finds suspended cards and
+// deactivated users, so it does not mean that the card may open the door.
+func (s *Store) CardOwner(uid string) (*Card, *User, error) {
 	var c Card
-	err := s.db.Where("card_uid = ? AND active = ? AND admin_suspended = ?", hashCardUID(uid), true, false).
-		First(&c).Error
+	err := s.db.Where("card_uid = ?", hashCardUID(uid)).First(&c).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil, ErrNotFound
 	}
@@ -531,9 +530,6 @@ func (s *Store) ActiveCardOwner(uid string) (*Card, *User, error) {
 	u, err := s.UserByID(c.UserID)
 	if err != nil {
 		return nil, nil, err
-	}
-	if !u.Active {
-		return nil, nil, ErrNotFound
 	}
 	return &c, u, nil
 }

@@ -50,6 +50,9 @@ type Card struct {
 	CreatedAt      time.Time
 }
 
+// Suspended reports whether the owner or an administrator suspended the card.
+func (c *Card) Suspended() bool { return !c.Active || c.AdminSuspended }
+
 // AccessGrant allows a user to enter during one half-open time interval:
 // ValidFrom <= now < ValidUntil. ExternalSource/ScopeRef/ExternalRef are nil
 // for grants created by an administrator in the web UI.
