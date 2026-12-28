@@ -139,6 +139,33 @@ func TestSuspendedCardIsDeniedWithoutDeletingCardOrHistory(t *testing.T) {
 	if len(reads) != 2 || !reads[0].Accepted || reads[1].Accepted {
 		t.Fatalf("card read history after suspension = %+v, want accepted then denied", reads)
 	}
+
+	// An admin suspension is denied and attributed the same way.
+	if _, err := f.store.SetAdminUserCardActive(user.ID, card.ID, false); err != nil {
+		t.Fatalf("admin suspend card: %v", err)
+	}
+	f.sendCardRead(t, `{"cards":[{"cardID":"aa:bb:cc:99"}],"id":993,"timestamp":0}`)
+	if got := waitFor(t, f.door); got != "deny 993" {
+		t.Fatalf("admin-suspended card doorControl = %q, want %q", got, "deny 993")
+	}
+	views, total, err := f.store.ListCardReads(false, 10, 0)
+	if err != nil || total != 3 {
+		t.Fatalf("list card reads: total = %d, err = %v", total, err)
+	}
+	for _, view := range views {
+		if view.Email != user.Email {
+			t.Errorf("read (accepted %v) logged for %q, want %q", view.Accepted, view.Email, user.Email)
+		}
+	}
+	if _, entries, err := f.store.ListEntries(10, 0); err != nil || entries != 1 {
+		t.Errorf("entries = %d, %v; denied reads should not add any", entries, err)
+	}
+	if _, err := f.store.SetAdminUserCardActive(user.ID, card.ID, true); err != nil {
+		t.Fatalf("admin reactivate card: %v", err)
+	}
+	if _, err := f.store.SetUserCardActive(user.ID, card.ID, false); err != nil {
+		t.Fatalf("suspend card again: %v", err)
+	}
 	cards, err := f.store.CardsByUser(user.ID)
 	if err != nil || len(cards) != 1 || cards[0].Active || cards[0].AdminSuspended || cards[0].Label != "keychain" {
 		t.Fatalf("card after suspension = %+v, err = %v", cards, err)
@@ -156,6 +183,10 @@ func TestAccessDeniedForInactiveUser(t *testing.T) {
 	f.sendCardRead(t, `{"cards":[{"cardID":"aa:bb:cc:01"}],"id":9,"timestamp":0}`)
 	if got := waitFor(t, f.door); got != "deny 9" {
 		t.Fatalf("doorControl = %q, want %q", got, "deny 9")
+	}
+	views, _, err := f.store.ListCardReads(false, 10, 0)
+	if err != nil || len(views) != 1 || views[0].Accepted || views[0].Email != u.Email {
+		t.Errorf("read of a deactivated user's card = %+v, %v; want denied with the owner", views, err)
 	}
 }
 
@@ -415,6 +446,41 @@ func TestPairingTimeout(t *testing.T) {
 	}
 	waitForCondition(t, func() bool {
 		return f.access.PairingStatusFor(u.ID).State == PairingTimeout
+	})
+}
+
+// The policy is checked when pairing starts and again when the card is scanned,
+// since an administrator may change it in between.
+func TestPairingFollowsCardPolicy(t *testing.T) {
+	f := newAccessFixture(t)
+	u := seedUser(t, f.store, "u@example.com", "pw", false)
+
+	f.access.StartPairing(u.ID)
+	waitFor(t, f.cmd) // alternativeColorOn
+	blocked := defaultCardPolicy()
+	blocked.Users.Pair = false
+	setCardPolicy(t, f.store, blocked)
+	f.sendCardRead(t, `{"cards":[{"cardID":"aa:bb:cc:01"}],"id":1,"timestamp":0}`)
+	if got := waitFor(t, f.door); got != "ignore 1" {
+		t.Fatalf("doorControl = %q, want %q", got, "ignore 1")
+	}
+	waitFor(t, f.cmd) // alternativeColorOff
+	if st := f.access.PairingStatusFor(u.ID); st.State != PairingDenied {
+		t.Fatalf("state after the policy changed = %q, want denied", st.State)
+	}
+
+	// A denied start leaves the reader alone, so an admin can pair right after.
+	f.access.StartPairing(u.ID)
+	if st := f.access.PairingStatusFor(u.ID); st.State != PairingDenied {
+		t.Fatalf("own pairing state = %q, want denied", st.State)
+	}
+	f.access.StartAdminPairing(u.ID)
+	if got := waitFor(t, f.cmd); got != CmdAlternativeColorOn {
+		t.Fatalf("command = %q, want %q", got, CmdAlternativeColorOn)
+	}
+	f.sendCardRead(t, `{"cards":[{"cardID":"aa:bb:cc:01"}],"id":2,"timestamp":0}`)
+	waitForCondition(t, func() bool {
+		return f.access.PairingStatusFor(u.ID).State == PairingPaired
 	})
 }
 

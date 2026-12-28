@@ -30,11 +30,11 @@ func TestAdminCanCreateAndManageScheduledEntryTimes(t *testing.T) {
 			t.Errorf("admin page missing %q", text)
 		}
 	}
-	if got := strings.Count(string(page), `<details class="panel admin-section`); got != 5 {
-		t.Errorf("admin page has %d collapsible sections, want 5", got)
+	if got := strings.Count(string(page), `<details class="panel admin-section`); got != 6 {
+		t.Errorf("admin page has %d collapsible sections, want 6", got)
 	}
-	if got := strings.Count(string(page), `<summary class="panel-header">`); got != 5 {
-		t.Errorf("admin page has %d collapsible section summaries, want 5", got)
+	if got := strings.Count(string(page), `<summary class="panel-header">`); got != 6 {
+		t.Errorf("admin page has %d collapsible section summaries, want 6", got)
 	}
 	if !strings.Contains(string(page), `<details class="panel admin-section" open>`) {
 		t.Error("register-user section should be expanded by default")

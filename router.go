@@ -79,10 +79,13 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 		r.Get("/htmx/cards", s.handleCardList)
 		r.Post("/htmx/cards/pair", s.handleCardPairStart)
 		r.Get("/htmx/cards/pair/status", s.handleCardPairStatus)
-		r.Delete("/htmx/cards/{id}", s.handleCardDelete)
-		r.Post("/htmx/cards/{id}/relabel", s.handleCardRelabel)
-		r.Post("/htmx/cards/{id}/suspend", s.handleCardSuspend)
-		r.Post("/htmx/cards/{id}/reactivate", s.handleCardReactivate)
+		// Suspending belongs to removal: both take a card out of use.
+		canRemove := s.RequireCardPermission(func(p CardPermissions) bool { return p.Remove })
+		canLabel := s.RequireCardPermission(func(p CardPermissions) bool { return p.Label })
+		r.With(canRemove).Delete("/htmx/cards/{id}", s.handleCardDelete)
+		r.With(canLabel).Post("/htmx/cards/{id}/relabel", s.handleCardRelabel)
+		r.With(canRemove).Post("/htmx/cards/{id}/suspend", s.handleCardSuspend)
+		r.With(canRemove).Post("/htmx/cards/{id}/reactivate", s.handleCardReactivate)
 		r.Post("/htmx/account/password", s.handlePasswordChange)
 
 		r.Group(func(r chi.Router) {
@@ -96,6 +99,8 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 			r.Post("/htmx/admin/users/{id}/admin", s.handleAdminUserSetAdmin)
 			r.Post("/htmx/admin/users/{id}/pair", s.handleAdminUserPairStart)
 			r.Get("/htmx/admin/users/{id}/pair/status", s.handleAdminUserPairStatus)
+			r.Post("/htmx/admin/card-policy", s.handleAdminCardPolicy)
+			r.Post("/htmx/admin/users/{userID}/card-permissions", s.handleAdminUserCardPermissions)
 			r.Get("/htmx/admin/users/{userID}/cards", s.handleAdminUserCards)
 			r.Post("/htmx/admin/users/{userID}/cards/{cardID}/relabel", s.handleAdminCardRelabel)
 			r.Delete("/htmx/admin/users/{userID}/cards/{cardID}", s.handleAdminCardDelete)
@@ -129,10 +134,17 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 func (s *server) handleHome(w http.ResponseWriter, r *http.Request) {
 	u := userFromContext(r.Context())
 	canOpenDoor := s.canOpenDoorForPage(u)
+	policy, err := s.store.CardPolicy()
+	if err != nil {
+		s.logger.Error("load card policy for home page", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
 	s.render(w, "home", map[string]any{
 		"IsAdmin":     u.Admin,
 		"Account":     accountViewForUser(u),
 		"CanOpenDoor": canOpenDoor,
+		"CanPair":     policy.PermissionsFor(u).Pair,
 	})
 }
 
@@ -144,10 +156,17 @@ func (s *server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	policy, err := s.store.CardPolicy()
+	if err != nil {
+		s.logger.Error("load card policy for admin page", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
 	s.render(w, "admin", map[string]any{
 		"IsAdmin":     u.Admin,
 		"CanOpenDoor": s.canOpenDoorForPage(u),
 		"Users":       users,
+		"CardPolicy":  policy,
 	})
 }
 

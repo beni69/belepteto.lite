@@ -19,7 +19,10 @@ type adminUserView struct {
 	CanChangeAdmin  bool
 	Advanced        bool // show the access policy badge and controls
 	CardsExpanded   bool
+	CardsError      string
 	Cards           []adminCardView
+	CardUsage       CardUsage
+	CardPermissions cardPermissionsForm
 }
 
 type adminCardView struct {
@@ -30,7 +33,7 @@ type adminCardView struct {
 	AdminSuspended bool
 }
 
-func adminUserViewFor(user User) adminUserView {
+func adminUserViewFor(user User, policy CardPolicy) adminUserView {
 	view := adminUserView{
 		ID:              user.ID,
 		Email:           user.Email,
@@ -38,6 +41,8 @@ func adminUserViewFor(user User) adminUserView {
 		Active:          user.Active,
 		PermanentAccess: user.PermanentAccess,
 		Cards:           make([]adminCardView, 0, len(user.Cards)),
+		CardUsage:       policy.UsageOf(user.Cards),
+		CardPermissions: cardPermissionsFormFor(user, policy),
 	}
 	for _, card := range user.Cards {
 		view.Cards = append(view.Cards, adminCardView{
@@ -176,7 +181,7 @@ func (s *server) handleAdminUserPairStart(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	s.access.StartPairing(user.ID)
+	s.access.StartAdminPairing(user.ID)
 	s.renderAdminPairStatus(w, user.ID)
 }
 
@@ -221,10 +226,14 @@ func (s *server) adminUserView(userID uint) (adminUserView, error) {
 		return adminUserView{}, err
 	}
 	user.Cards = cards
-	return adminUserViewFor(*user), nil
+	policy, err := s.store.CardPolicy()
+	if err != nil {
+		return adminUserView{}, err
+	}
+	return adminUserViewFor(*user, policy), nil
 }
 
-func (s *server) renderAdminUserCards(w http.ResponseWriter, userID uint) {
+func (s *server) renderAdminUserCards(w http.ResponseWriter, userID uint, errMsg string) {
 	view, err := s.adminUserView(userID)
 	if errors.Is(err, ErrNotFound) {
 		http.Error(w, "user not found", http.StatusNotFound)
@@ -236,6 +245,7 @@ func (s *server) renderAdminUserCards(w http.ResponseWriter, userID uint) {
 		return
 	}
 	view.CardsExpanded = true
+	view.CardsError = errMsg
 	if err := s.tmpl.Fragment(w, "admin-user-cards", view); err != nil {
 		s.logger.Error("render admin user cards", "user", userID, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -249,7 +259,7 @@ func (s *server) handleAdminUserCards(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad user id", http.StatusBadRequest)
 		return
 	}
-	s.renderAdminUserCards(w, uint(userID))
+	s.renderAdminUserCards(w, uint(userID), "")
 }
 
 func (s *server) adminCardRouteIDs(w http.ResponseWriter, r *http.Request) (uint, uint, bool) {
@@ -280,7 +290,7 @@ func (s *server) handleAdminCardRelabel(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	s.renderAdminUserCards(w, userID)
+	s.renderAdminUserCards(w, userID, "")
 }
 
 func (s *server) handleAdminCardDelete(w http.ResponseWriter, r *http.Request) {
@@ -299,7 +309,7 @@ func (s *server) handleAdminCardDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.dbsync.RevokeCard(card)
-	s.renderAdminUserCards(w, userID)
+	s.renderAdminUserCards(w, userID, "")
 }
 
 func (s *server) handleAdminCardSuspend(w http.ResponseWriter, r *http.Request) {
@@ -321,6 +331,10 @@ func (s *server) setAdminUserCardActive(w http.ResponseWriter, r *http.Request, 
 			http.Error(w, "card not found", http.StatusNotFound)
 			return
 		}
+		if errors.Is(err, ErrCardLimitReached) {
+			s.renderAdminUserCards(w, userID, "This account has reached its active card limit. Suspend or unpair another card first.")
+			return
+		}
 		s.logger.Error("set admin card active", "user", userID, "card", cardID, "active", active, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
@@ -330,7 +344,7 @@ func (s *server) setAdminUserCardActive(w http.ResponseWriter, r *http.Request, 
 	if !active {
 		s.dbsync.RevokeCard(card)
 	}
-	s.renderAdminUserCards(w, userID)
+	s.renderAdminUserCards(w, userID, "")
 }
 
 func (s *server) renderAdminPairStatus(w http.ResponseWriter, userID uint) {
@@ -483,13 +497,19 @@ func (s *server) renderUserList(w http.ResponseWriter, r *http.Request, errMsg s
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	policy, err := s.store.CardPolicy()
+	if err != nil {
+		s.logger.Error("load card policy for user list", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
 	views := make([]adminUserView, 0, len(users))
 	currentUserID := uint(0)
 	if me := userFromContext(r.Context()); me != nil {
 		currentUserID = me.ID
 	}
 	for _, user := range users {
-		view := adminUserViewFor(user)
+		view := adminUserViewFor(user, policy)
 		view.CanChangeAdmin = user.ID != currentUserID
 		view.Advanced = s.advanced
 		views = append(views, view)

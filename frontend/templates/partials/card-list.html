@@ -4,7 +4,13 @@
     <span class="panel-header-icon"><svg class="icon" aria-hidden="true"><use href="#icon-card"></use></svg></span>
     <h2>Your cards</h2>
   </header>
-  {{if .Error}}<p class="notice-error" role="alert">{{.Error}}</p>{{end}}
+  {{if .Error}}
+    <p class="notice-error" role="alert">{{.Error}}</p>
+  {{else if .Usage.Exceeded}}
+    <p class="notice-error" role="status">You have {{.Usage.Active}} active cards, but the limit is now {{.Usage.Max}}. They all keep working, but you cannot add more.</p>
+  {{else if .Usage.Max}}
+    <p class="panel-description">{{.Usage.Active}} of {{.Usage.Max}} active cards used.</p>
+  {{end}}
   {{if .Cards}}
     <ul class="card-row-list">
       {{range .Cards}}
@@ -23,15 +29,20 @@
               {{end}}
             </div>
           </div>
+          {{if $.Permissions.Label}}
           <form class="card-label-form" hx-post="/htmx/cards/{{.ID}}/relabel" hx-target="#card-list" hx-swap="outerHTML">
             <label class="visually-hidden" for="card-label-{{.ID}}">Label for card {{.CardUIDPrefix}}</label>
             <input id="card-label-{{.ID}}" type="text" name="label" value="{{.Label}}" placeholder="Add a label"
                    aria-label="Label for card {{.CardUIDPrefix}}"
                    hx-trigger="change">
           </form>
+          {{else}}
+          <span class="card-label-text">{{.Label}}</span>
+          {{end}}
           <div class="card-actions">
             {{if .AdminSuspended}}
               <span class="card-suspension-note">Only an administrator can reactivate this card.</span>
+            {{else if not $.Permissions.Remove}}
             {{else if .Active}}
               <button type="button" class="secondary outline button-with-icon button-compact"
                       hx-post="/htmx/cards/{{.ID}}/suspend" hx-target="#card-list" hx-swap="outerHTML"
@@ -44,7 +55,7 @@
                 <svg class="icon" aria-hidden="true"><use href="#icon-check-circle"></use></svg><span>Reactivate</span>
               </button>
             {{end}}
-            {{if not .AdminSuspended}}
+            {{if and $.Permissions.Remove (not .AdminSuspended)}}
               <button type="button" class="secondary outline button-danger button-with-icon button-compact"
                       hx-delete="/htmx/cards/{{.ID}}" hx-target="#card-list" hx-swap="outerHTML"
                       hx-confirm="Remove this card from your account?">
@@ -56,7 +67,7 @@
       {{end}}
     </ul>
   {{else}}
-    <p class="empty-state"><svg class="icon" aria-hidden="true"><use href="#icon-card"></use></svg>No cards yet. Add one above.</p>
+    <p class="empty-state"><svg class="icon" aria-hidden="true"><use href="#icon-card"></use></svg>No cards yet.{{if .Permissions.Pair}} Add one above.{{end}}</p>
   {{end}}
 </section>
 {{end}}

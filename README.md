@@ -163,6 +163,8 @@ An unregistered card yields `deny 42`; a card paired to an active user yields
    time; time-limited users need a current entry window (`valid_from <= now <
    valid_until`). The server then publishes `open <id>` and records an **entry**,
    or publishes `deny <id>`. Every scan is recorded as a **card read**.
+   Denied reads also show whose card it was, including suspended cards and cards
+   of deactivated users; only unpaired cards are logged as unknown.
 4. Signed-in users with current door access can also use the floating remote-open
    control. It requires a two-press confirmation, and the server checks access
    again immediately before publishing the plain `open` command. The web log
@@ -172,7 +174,8 @@ An unregistered card yields `deny 42`; a card paired to an active user yields
 
 Admins can expand each person's card list to rename a card or unpair it. Unpairing
 removes that card assignment, so the card can be paired to another user later;
-the stored UID hash is never shown in the UI.
+the stored UID hash is never shown in the UI. What people may do with their own
+cards is set in the [card settings](#card-permissions-and-limit).
 
 ## Time-limited entry
 
@@ -266,6 +269,23 @@ Users add cards by pairing, not by typing a UID:
 3. Pairing is a single global session — while one user is pairing, others are
    told the reader is busy. It times out after 10 seconds if no card is
    presented.
+
+### Card permissions and limit
+
+By default everyone can manage their own cards and have any number of them. The
+**Card settings** section of the admin page can restrict this:
+
+- **Permissions** are set separately for users and admins: pairing new cards,
+  labeling them, and removing them, which includes suspending and reactivating.
+  Each can be overridden for one person in the people list; an override stays in
+  effect if the person's role changes. Permissions only cover a person's own
+  cards on the home page. Admins can always manage anyone's cards, including
+  their own, from the people list.
+- **The active card limit** applies to every account, no matter whether the
+  person or an admin pairs or reactivates a card. Suspended cards do not count.
+  Lowering the limit never changes existing cards: they keep working, the
+  account is marked in the people list, and it cannot get another active card
+  until it is below the limit.
 
 ## Controller card list sync
 

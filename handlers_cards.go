@@ -66,6 +66,8 @@ func (s *server) setOwnCardActive(w http.ResponseWriter, r *http.Request, active
 			http.Error(w, "card not found", http.StatusNotFound)
 		case errors.Is(err, ErrCardSuspendedByAdmin):
 			http.Error(w, "only an administrator can reactivate this card", http.StatusForbidden)
+		case errors.Is(err, ErrCardLimitReached):
+			s.renderCardList(w, u.ID, "You have reached the active card limit. Suspend or remove another card first.")
 		default:
 			s.logger.Error("set own card active", "user", u.ID, "card", id, "active", active, "err", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
@@ -119,6 +121,18 @@ func (s *server) renderCardList(w http.ResponseWriter, userID uint, errMsg strin
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	user, err := s.store.UserByID(userID)
+	if err != nil {
+		s.logger.Error("load user for card list", "user", userID, "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	policy, err := s.store.CardPolicy()
+	if err != nil {
+		s.logger.Error("load card policy", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
 	views := make([]cardListView, 0, len(cards))
 	for _, card := range cards {
 		views = append(views, cardListView{
@@ -129,7 +143,11 @@ func (s *server) renderCardList(w http.ResponseWriter, userID uint, errMsg strin
 			AdminSuspended: card.AdminSuspended,
 		})
 	}
-	data := map[string]any{"Cards": views}
+	data := map[string]any{
+		"Cards":       views,
+		"Permissions": policy.PermissionsFor(user),
+		"Usage":       policy.UsageOf(cards),
+	}
 	if errMsg != "" {
 		data["Error"] = errMsg
 	}

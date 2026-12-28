@@ -101,13 +101,21 @@
     </div>
 
     {{template "admin-user-cards" .}}
+    {{template "admin-user-card-permissions" .CardPermissions}}
   </article>
 </li>
 {{end}}
 
 {{define "admin-user-cards"}}
 <details id="admin-user-cards-{{.ID}}" class="admin-card-manager" {{if .CardsExpanded}}open{{end}}>
-  <summary><svg class="icon" aria-hidden="true"><use href="#icon-card"></use></svg>Cards ({{len .Cards}})</summary>
+  <summary><svg class="icon" aria-hidden="true"><use href="#icon-card"></use></svg>Cards ({{len .Cards}})
+    {{if .CardUsage.Exceeded}}
+      <span class="status-pill status-negative">Over limit: {{.CardUsage.Active}} active, {{.CardUsage.Max}} allowed</span>
+    {{else if .CardUsage.Full}}
+      <span class="status-pill status-neutral">Limit reached: {{.CardUsage.Active}} of {{.CardUsage.Max}} active</span>
+    {{end}}
+  </summary>
+  {{if .CardsError}}<p class="notice-error" role="alert">{{.CardsError}}</p>{{end}}
   {{if .Cards}}
     <ul class="admin-card-list">
       {{range .Cards}}
@@ -161,5 +169,30 @@
   {{else}}
     <p class="empty-state"><svg class="icon" aria-hidden="true"><use href="#icon-card"></use></svg>No cards paired yet.</p>
   {{end}}
+</details>
+{{end}}
+
+{{define "admin-user-card-permissions"}}
+<details id="admin-user-card-permissions-{{.UserID}}" class="admin-card-manager" {{if .Saved}}open{{end}}>
+  <summary><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg>Own card permissions</summary>
+  <form class="form-stack" hx-post="/htmx/admin/users/{{.UserID}}/card-permissions"
+        hx-target="#admin-user-card-permissions-{{.UserID}}" hx-swap="outerHTML">
+    <div class="form-grid form-grid-three">
+      {{range .Fields}}
+        <label>
+          {{.Label}}
+          <select name="{{.Name}}">
+            <option value="" {{if eq .Override ""}}selected{{end}}>Role default ({{if .Default}}allowed{{else}}blocked{{end}})</option>
+            <option value="allow" {{if eq .Override "allow"}}selected{{end}}>Allow</option>
+            <option value="block" {{if eq .Override "block"}}selected{{end}}>Block</option>
+          </select>
+        </label>
+      {{end}}
+    </div>
+    <div class="form-actions">
+      <button type="submit" class="secondary outline button-with-icon button-compact"><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span>Save permissions</span></button>
+      {{if .Saved}}<span class="status-pill status-positive" role="status"><svg class="icon" aria-hidden="true"><use href="#icon-check-circle"></use></svg>Saved</span>{{end}}
+    </div>
+  </form>
 </details>
 {{end}}
