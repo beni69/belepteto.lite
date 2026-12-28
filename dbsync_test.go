@@ -347,6 +347,47 @@ func TestAdminUnpairRevokesOnController(t *testing.T) {
 	waitForMessage(t, ctl, "delete AA:BB:CC:02:00:00:00:00")
 }
 
+func TestSuspendingCardRevokesOnController(t *testing.T) {
+	for _, by := range []string{"owner", "admin"} {
+		t.Run(by, func(t *testing.T) {
+			srv, store, svc := authTestServerWithServices(t)
+			ctl := subscribeDBControl(t, svc)
+			seedUser(t, store, "admin@example.com", "pw", true)
+			owner := seedUser(t, store, "owner@example.com", "pw", false)
+			card := seedCard(t, store, owner.ID, "aa:bb:cc:05:00:00:00:00", "")
+
+			client := login(t, srv, by+"@example.com", "pw")
+			cardURL := fmt.Sprintf("%s/htmx/cards/%d", srv.URL, card.ID)
+			if by == "admin" {
+				cardURL = fmt.Sprintf("%s/htmx/admin/users/%d/cards/%d", srv.URL, owner.ID, card.ID)
+			}
+			post := func(action string) {
+				t.Helper()
+				resp, err := client.Post(cardURL+"/"+action, "", nil)
+				if err != nil {
+					t.Fatalf("%s: %v", action, err)
+				}
+				resp.Body.Close()
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("%s status = %d", action, resp.StatusCode)
+				}
+			}
+
+			post("suspend")
+			waitForMessage(t, ctl, "delete AA:BB:CC:05:00:00:00:00")
+			if cards, err := store.ControllerCards(); err != nil || len(cards) != 0 {
+				t.Fatalf("controller cards after suspension = %+v, err = %v", cards, err)
+			}
+
+			post("reactivate")
+			expectNothing(t, ctl)
+			if cards, err := store.ControllerCards(); err != nil || len(cards) != 1 {
+				t.Fatalf("controller cards after reactivation = %+v, err = %v", cards, err)
+			}
+		})
+	}
+}
+
 func TestLosingPermanentAccessRevokesOnController(t *testing.T) {
 	for _, action := range []string{"deactivate", "scheduled-access"} {
 		t.Run(action, func(t *testing.T) {

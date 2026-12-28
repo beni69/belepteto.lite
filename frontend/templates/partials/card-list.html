@@ -14,6 +14,13 @@
             <div class="card-identity-copy">
               <span class="record-eyebrow">Card UID prefix</span>
               <code>{{.CardUIDPrefix}}</code>
+              {{if .Active}}
+                <span class="status-pill status-positive">Active</span>
+              {{else if .AdminSuspended}}
+                <span class="status-pill status-negative">Suspended by an administrator</span>
+              {{else}}
+                <span class="status-pill status-neutral">Suspended by you</span>
+              {{end}}
             </div>
           </div>
           <form class="card-label-form" hx-post="/htmx/cards/{{.ID}}/relabel" hx-target="#card-list" hx-swap="outerHTML">
@@ -22,13 +29,29 @@
                    aria-label="Label for card {{.CardUIDPrefix}}"
                    hx-trigger="change">
           </form>
-          <button type="button" class="secondary outline button-danger button-with-icon button-compact"
-                  hx-delete="/htmx/cards/{{.ID}}"
-                  hx-target="#card-list"
-                  hx-swap="outerHTML"
-                  hx-confirm="Remove this card?">
-            <svg class="icon" aria-hidden="true"><use href="#icon-trash"></use></svg><span>Remove</span>
-          </button>
+          <div class="card-actions">
+            {{if .AdminSuspended}}
+              <span class="card-suspension-note">Only an administrator can reactivate this card.</span>
+            {{else if .Active}}
+              <button type="button" class="secondary outline button-with-icon button-compact"
+                      hx-post="/htmx/cards/{{.ID}}/suspend" hx-target="#card-list" hx-swap="outerHTML"
+                      hx-confirm="Suspend this card? It will be denied at the reader until you reactivate it.">
+                <svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span>Suspend</span>
+              </button>
+            {{else}}
+              <button type="button" class="secondary outline button-with-icon button-compact"
+                      hx-post="/htmx/cards/{{.ID}}/reactivate" hx-target="#card-list" hx-swap="outerHTML">
+                <svg class="icon" aria-hidden="true"><use href="#icon-check-circle"></use></svg><span>Reactivate</span>
+              </button>
+            {{end}}
+            {{if not .AdminSuspended}}
+              <button type="button" class="secondary outline button-danger button-with-icon button-compact"
+                      hx-delete="/htmx/cards/{{.ID}}" hx-target="#card-list" hx-swap="outerHTML"
+                      hx-confirm="Remove this card from your account?">
+                <svg class="icon" aria-hidden="true"><use href="#icon-trash"></use></svg><span>Remove</span>
+              </button>
+            {{end}}
+          </div>
         </li>
       {{end}}
     </ul>

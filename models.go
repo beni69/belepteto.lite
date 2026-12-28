@@ -41,7 +41,10 @@ type Card struct {
 	UserID        uint   `gorm:"index;not null"`
 	Label         string
 	Active        bool `gorm:"not null;default:true"`
-	CreatedAt     time.Time
+	// AdminSuspended distinguishes an administrator block from a user's own
+	// suspension so the owner cannot reactivate an admin-blocked card.
+	AdminSuspended bool `gorm:"not null;default:false"`
+	CreatedAt      time.Time
 }
 
 // AccessGrant allows a user to enter during one half-open time interval:
