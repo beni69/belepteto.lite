@@ -41,7 +41,7 @@ func (s *server) handleAdminCardPolicy(w http.ResponseWriter, r *http.Request) {
 	permissions := func(role string) CardPermissions {
 		return CardPermissions{
 			Pair:   r.FormValue(role+"_pair") == "on",
-			Manage: r.FormValue(role+"_manage") == "on",
+			Label:  r.FormValue(role+"_label") == "on",
 			Remove: r.FormValue(role+"_remove") == "on",
 		}
 	}
@@ -89,8 +89,8 @@ func cardPermissionsFormFor(user User, policy CardPolicy) cardPermissionsForm {
 		UserID: user.ID,
 		Fields: []cardPermissionField{
 			{"pair", "Pair new cards", formatCardOverride(user.CardOverrides.Pair), defaults.Pair},
-			{"manage", "Label, suspend, and reactivate", formatCardOverride(user.CardOverrides.Manage), defaults.Manage},
-			{"remove", "Remove cards", formatCardOverride(user.CardOverrides.Remove), defaults.Remove},
+			{"label", "Label cards", formatCardOverride(user.CardOverrides.Label), defaults.Label},
+			{"remove", "Suspend and remove cards", formatCardOverride(user.CardOverrides.Remove), defaults.Remove},
 		},
 	}
 }
@@ -137,14 +137,14 @@ func (s *server) handleAdminUserCardPermissions(w http.ResponseWriter, r *http.R
 		return
 	}
 	pair, pairErr := parseCardOverride(r, "pair")
-	manage, manageErr := parseCardOverride(r, "manage")
+	label, labelErr := parseCardOverride(r, "label")
 	remove, removeErr := parseCardOverride(r, "remove")
-	if err := errors.Join(pairErr, manageErr, removeErr); err != nil {
+	if err := errors.Join(pairErr, labelErr, removeErr); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
-	err = s.store.SetUserCardOverrides(userID, CardOverrides{Pair: pair, Manage: manage, Remove: remove})
+	err = s.store.SetUserCardOverrides(userID, CardOverrides{Pair: pair, Label: label, Remove: remove})
 	if errors.Is(err, ErrNotFound) {
 		http.Error(w, "user not found", http.StatusNotFound)
 		return

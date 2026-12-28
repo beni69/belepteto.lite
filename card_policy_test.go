@@ -55,8 +55,8 @@ func send(t *testing.T, client *http.Client, method, target string, form url.Val
 func TestCardPermissionsCombineRoleDefaultsAndOverrides(t *testing.T) {
 	yes, no := true, false
 	policy := CardPolicy{
-		Admins: CardPermissions{Pair: true, Manage: false, Remove: true},
-		Users:  CardPermissions{Pair: false, Manage: true, Remove: false},
+		Admins: CardPermissions{Pair: true, Label: false, Remove: true},
+		Users:  CardPermissions{Pair: false, Label: true, Remove: false},
 	}
 	for _, tt := range []struct {
 		name string
@@ -65,7 +65,7 @@ func TestCardPermissionsCombineRoleDefaultsAndOverrides(t *testing.T) {
 	}{
 		{"user default", User{}, policy.Users},
 		{"admin default", User{Admin: true}, policy.Admins},
-		{"user override", User{CardOverrides: CardOverrides{Pair: &yes, Manage: &no}}, CardPermissions{Pair: true}},
+		{"user override", User{CardOverrides: CardOverrides{Pair: &yes, Label: &no}}, CardPermissions{Pair: true}},
 		{"admin override", User{Admin: true, CardOverrides: CardOverrides{Remove: &no}}, CardPermissions{Pair: true}},
 	} {
 		if got := policy.PermissionsFor(&tt.user); got != tt.want {
@@ -95,10 +95,10 @@ func TestCardPolicyDefaultsAndPersistence(t *testing.T) {
 	}
 	user := seedUser(t, store, "u@example.com", "pw", false)
 	no := false
-	if err := store.SetUserCardOverrides(user.ID, CardOverrides{Manage: &no}); err != nil {
+	if err := store.SetUserCardOverrides(user.ID, CardOverrides{Label: &no}); err != nil {
 		t.Fatalf("SetUserCardOverrides: %v", err)
 	}
-	want := CardPolicy{Users: CardPermissions{Manage: true}, MaxActiveCards: 3}
+	want := CardPolicy{Users: CardPermissions{Label: true}, MaxActiveCards: 3}
 	setCardLimit(t, store, 9) // the second save must replace the first
 	setCardPolicy(t, store, want)
 	// The policy shares its table with the mode, and must not affect it.
@@ -116,8 +116,8 @@ func TestCardPolicyDefaultsAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UserByID: %v", err)
 	}
-	if o := user.CardOverrides; o.Pair != nil || o.Manage == nil || *o.Manage || o.Remove != nil {
-		t.Errorf("reloaded overrides = %+v, want only manage blocked", o)
+	if o := user.CardOverrides; o.Pair != nil || o.Label == nil || *o.Label || o.Remove != nil {
+		t.Errorf("reloaded overrides = %+v, want only label blocked", o)
 	}
 	if err := store.SetUserCardOverrides(user.ID, CardOverrides{}); err != nil {
 		t.Fatalf("clear overrides: %v", err)
@@ -192,8 +192,8 @@ func TestLoweringLimitKeepsCardsAndMarksAccount(t *testing.T) {
 	owner := login(t, srv, "u@example.com", "pw")
 
 	status, body := send(t, admin, http.MethodPost, srv.URL+"/htmx/admin/card-policy", url.Values{
-		"admins_pair": {"on"}, "admins_manage": {"on"}, "admins_remove": {"on"},
-		"users_pair": {"on"}, "users_manage": {"on"}, "users_remove": {"on"},
+		"admins_pair": {"on"}, "admins_label": {"on"}, "admins_remove": {"on"},
+		"users_pair": {"on"}, "users_label": {"on"}, "users_remove": {"on"},
 		"max_active_cards": {"1"},
 	})
 	if status != http.StatusOK || !strings.Contains(body, "Card settings saved.") {
@@ -272,15 +272,37 @@ func TestBlockedCardActionsAreRefusedByServer(t *testing.T) {
 
 	// An override lifts exactly one block.
 	overridesURL := fmt.Sprintf("%s/htmx/admin/users/%d/card-permissions", srv.URL, user.ID)
-	status, body := send(t, admin, http.MethodPost, overridesURL, url.Values{"pair": {""}, "manage": {"allow"}, "remove": {""}})
+	status, body := send(t, admin, http.MethodPost, overridesURL, url.Values{"pair": {""}, "label": {"allow"}, "remove": {""}})
 	if status != http.StatusOK || !strings.Contains(body, `<option value="allow" selected>`) || !strings.Contains(body, "Role default (blocked)") {
 		t.Fatalf("save overrides = %d/%s", status, body)
 	}
 	if status, _ := send(t, owner, http.MethodPost, cardURL+"/relabel", url.Values{"label": {"mine"}}); status != http.StatusOK {
 		t.Errorf("relabel with override = %d, want 200", status)
 	}
-	if status, _ := send(t, owner, http.MethodDelete, cardURL, nil); status != http.StatusForbidden {
-		t.Errorf("remove without override = %d, want 403", status)
+	for _, action := range []struct{ method, target string }{
+		{http.MethodPost, cardURL + "/suspend"},
+		{http.MethodDelete, cardURL},
+	} {
+		if status, _ := send(t, owner, action.method, action.target, nil); status != http.StatusForbidden {
+			t.Errorf("%s %s with only labeling allowed = %d, want 403", action.method, action.target, status)
+		}
+	}
+
+	// Removal includes suspending and reactivating, but not labeling.
+	if status, body := send(t, admin, http.MethodPost, overridesURL, url.Values{"pair": {""}, "label": {""}, "remove": {"allow"}}); status != http.StatusOK {
+		t.Fatalf("save overrides = %d/%s", status, body)
+	}
+	if status, _ := send(t, owner, http.MethodPost, cardURL+"/relabel", url.Values{"label": {"changed"}}); status != http.StatusForbidden {
+		t.Errorf("relabel with only removal allowed = %d, want 403", status)
+	}
+	if status, body := send(t, owner, http.MethodPost, cardURL+"/suspend", nil); status != http.StatusOK || !strings.Contains(body, cardPath+"/reactivate") {
+		t.Errorf("suspend with removal allowed = %d/%s", status, body)
+	}
+	if status, body := send(t, owner, http.MethodPost, cardURL+"/reactivate", nil); status != http.StatusOK || !strings.Contains(body, cardPath+"/suspend") {
+		t.Errorf("reactivate with removal allowed = %d/%s", status, body)
+	}
+	if status, _ := send(t, owner, http.MethodDelete, cardURL, nil); status != http.StatusOK {
+		t.Errorf("remove with removal allowed = %d, want 200", status)
 	}
 }
 
@@ -299,8 +321,8 @@ func TestCardPolicyFormsRejectInvalidInput(t *testing.T) {
 		}
 	}
 	for _, form := range []url.Values{
-		{"pair": {"allow"}, "manage": {"allow"}},
-		{"pair": {"allow"}, "manage": {"allow"}, "remove": {"maybe"}},
+		{"pair": {"allow"}, "label": {"allow"}},
+		{"pair": {"allow"}, "label": {"allow"}, "remove": {"maybe"}},
 	} {
 		if status, _ := send(t, admin, http.MethodPost, overridesURL, form); status != http.StatusBadRequest {
 			t.Errorf("overrides %v = %d, want 400", form, status)

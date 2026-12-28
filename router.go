@@ -79,12 +79,13 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 		r.Get("/htmx/cards", s.handleCardList)
 		r.Post("/htmx/cards/pair", s.handleCardPairStart)
 		r.Get("/htmx/cards/pair/status", s.handleCardPairStatus)
+		// Suspending belongs to removal: both take a card out of use.
 		canRemove := s.RequireCardPermission(func(p CardPermissions) bool { return p.Remove })
-		canManage := s.RequireCardPermission(func(p CardPermissions) bool { return p.Manage })
+		canLabel := s.RequireCardPermission(func(p CardPermissions) bool { return p.Label })
 		r.With(canRemove).Delete("/htmx/cards/{id}", s.handleCardDelete)
-		r.With(canManage).Post("/htmx/cards/{id}/relabel", s.handleCardRelabel)
-		r.With(canManage).Post("/htmx/cards/{id}/suspend", s.handleCardSuspend)
-		r.With(canManage).Post("/htmx/cards/{id}/reactivate", s.handleCardReactivate)
+		r.With(canLabel).Post("/htmx/cards/{id}/relabel", s.handleCardRelabel)
+		r.With(canRemove).Post("/htmx/cards/{id}/suspend", s.handleCardSuspend)
+		r.With(canRemove).Post("/htmx/cards/{id}/reactivate", s.handleCardReactivate)
 		r.Post("/htmx/account/password", s.handlePasswordChange)
 
 		r.Group(func(r chi.Router) {

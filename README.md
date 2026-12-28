@@ -274,7 +274,7 @@ By default everyone can manage their own cards and have any number of them. The
 **Card settings** section of the admin page can restrict this:
 
 - **Permissions** are set separately for users and admins: pairing new cards,
-  managing them (labeling, suspending, and reactivating), and removing them.
+  labeling them, and removing them, which includes suspending and reactivating.
   Each can be overridden for one person in the people list; an override stays in
   effect if the person's role changes. Permissions only cover a person's own
   cards on the home page. Admins can always manage anyone's cards, including

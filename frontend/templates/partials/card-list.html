@@ -29,7 +29,7 @@
               {{end}}
             </div>
           </div>
-          {{if $.Permissions.Manage}}
+          {{if $.Permissions.Label}}
           <form class="card-label-form" hx-post="/htmx/cards/{{.ID}}/relabel" hx-target="#card-list" hx-swap="outerHTML">
             <label class="visually-hidden" for="card-label-{{.ID}}">Label for card {{.CardUIDPrefix}}</label>
             <input id="card-label-{{.ID}}" type="text" name="label" value="{{.Label}}" placeholder="Add a label"
@@ -42,7 +42,7 @@
           <div class="card-actions">
             {{if .AdminSuspended}}
               <span class="card-suspension-note">Only an administrator can reactivate this card.</span>
-            {{else if not $.Permissions.Manage}}
+            {{else if not $.Permissions.Remove}}
             {{else if .Active}}
               <button type="button" class="secondary outline button-with-icon button-compact"
                       hx-post="/htmx/cards/{{.ID}}/suspend" hx-target="#card-list" hx-swap="outerHTML"

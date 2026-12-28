@@ -24,14 +24,14 @@ const cardPolicySetting = "card_policy"
 // CardPermissions lists what a user may do with their own cards.
 type CardPermissions struct {
 	Pair   bool `json:"pair"`
-	Manage bool `json:"manage"` // relabel, suspend, and reactivate
-	Remove bool `json:"remove"`
+	Label  bool `json:"label"`
+	Remove bool `json:"remove"` // also suspend and reactivate
 }
 
 // CardOverrides replaces role defaults for one user. Nil follows the default.
 type CardOverrides struct {
 	Pair   *bool
-	Manage *bool
+	Label  *bool
 	Remove *bool
 }
 
@@ -43,7 +43,7 @@ type CardPolicy struct {
 }
 
 func defaultCardPolicy() CardPolicy {
-	all := CardPermissions{Pair: true, Manage: true, Remove: true}
+	all := CardPermissions{Pair: true, Label: true, Remove: true}
 	return CardPolicy{Admins: all, Users: all}
 }
 
@@ -61,8 +61,8 @@ func (p CardPolicy) PermissionsFor(user *User) CardPermissions {
 	if o := user.CardOverrides.Pair; o != nil {
 		permissions.Pair = *o
 	}
-	if o := user.CardOverrides.Manage; o != nil {
-		permissions.Manage = *o
+	if o := user.CardOverrides.Label; o != nil {
+		permissions.Label = *o
 	}
 	if o := user.CardOverrides.Remove; o != nil {
 		permissions.Remove = *o
@@ -125,7 +125,7 @@ func (s *Store) SetCardPolicy(policy CardPolicy) error {
 func (s *Store) SetUserCardOverrides(userID uint, overrides CardOverrides) error {
 	res := s.db.Model(&User{}).Where("id = ?", userID).Updates(map[string]any{
 		"card_override_pair":   overrides.Pair,
-		"card_override_manage": overrides.Manage,
+		"card_override_label":  overrides.Label,
 		"card_override_remove": overrides.Remove,
 	})
 	if res.Error != nil {

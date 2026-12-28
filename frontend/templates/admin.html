@@ -106,14 +106,14 @@
         <fieldset class="permission-fieldset toggle-stack">
           <legend>Users</legend>
           <label class="toggle-row"><input type="checkbox" name="users_pair" role="switch" {{if .CardPolicy.Users.Pair}}checked{{end}}>Pair new cards</label>
-          <label class="toggle-row"><input type="checkbox" name="users_manage" role="switch" {{if .CardPolicy.Users.Manage}}checked{{end}}>Label, suspend, and reactivate</label>
-          <label class="toggle-row"><input type="checkbox" name="users_remove" role="switch" {{if .CardPolicy.Users.Remove}}checked{{end}}>Remove cards</label>
+          <label class="toggle-row"><input type="checkbox" name="users_label" role="switch" {{if .CardPolicy.Users.Label}}checked{{end}}>Label cards</label>
+          <label class="toggle-row"><input type="checkbox" name="users_remove" role="switch" {{if .CardPolicy.Users.Remove}}checked{{end}}>Suspend and remove cards</label>
         </fieldset>
         <fieldset class="permission-fieldset toggle-stack">
           <legend>Admins</legend>
           <label class="toggle-row"><input type="checkbox" name="admins_pair" role="switch" {{if .CardPolicy.Admins.Pair}}checked{{end}}>Pair new cards</label>
-          <label class="toggle-row"><input type="checkbox" name="admins_manage" role="switch" {{if .CardPolicy.Admins.Manage}}checked{{end}}>Label, suspend, and reactivate</label>
-          <label class="toggle-row"><input type="checkbox" name="admins_remove" role="switch" {{if .CardPolicy.Admins.Remove}}checked{{end}}>Remove cards</label>
+          <label class="toggle-row"><input type="checkbox" name="admins_label" role="switch" {{if .CardPolicy.Admins.Label}}checked{{end}}>Label cards</label>
+          <label class="toggle-row"><input type="checkbox" name="admins_remove" role="switch" {{if .CardPolicy.Admins.Remove}}checked{{end}}>Suspend and remove cards</label>
         </fieldset>
       </div>
       <label>
