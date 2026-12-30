@@ -397,6 +397,10 @@ body.app-shell {
   color: var(--pico-ins-color);
 }
 
+#sessions-result > .status-message {
+  margin: 0.75rem 0 0;
+}
+
 .status-error {
   color: var(--pico-del-color);
 }

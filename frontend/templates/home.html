@@ -65,6 +65,20 @@
       <button type="submit" class="button-with-icon"><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span>Change password</span></button>
     </form>
     <div id="password-result" aria-live="polite"></div>
+
+    <div class="subsection-heading">
+      <span class="subsection-icon"><svg class="icon" aria-hidden="true"><use href="#icon-logout"></use></svg></span>
+      <h3>Other sessions</h3>
+    </div>
+    <p>Sign out every other browser and device. You stay signed in here. Changing your password does this too.</p>
+    <button type="button" class="secondary outline button-with-icon"
+            hx-post="/htmx/account/sessions/revoke-others"
+            hx-target="#sessions-result"
+            hx-swap="innerHTML"
+            hx-confirm="Sign out all your other sessions?">
+      <svg class="icon" aria-hidden="true"><use href="#icon-logout"></use></svg><span>Sign out other sessions</span>
+    </button>
+    <div id="sessions-result" aria-live="polite"></div>
   </article>
 </div>
 {{end}}

@@ -273,16 +273,20 @@ func (s *Store) SetUserAdmin(id uint, admin bool) error {
 	})
 }
 
-// SetUserPassword updates only the password hash for the identified user.
-func (s *Store) SetUserPassword(id uint, passwordHash string) error {
-	res := s.db.Model(&User{}).Where("id = ?", id).Update("password_hash", passwordHash)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	return nil
+// SetUserPassword updates the password hash for the identified user and revokes
+// all of their sessions except keepSessionID. Both happen or neither does, so a
+// changed password never leaves the other sessions signed in.
+func (s *Store) SetUserPassword(id uint, passwordHash, keepSessionID string) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&User{}).Where("id = ?", id).Update("password_hash", passwordHash)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		return deleteOtherUserSessions(tx, id, keepSessionID)
+	})
 }
 
 func (s *Store) UserByEmail(email string) (*User, error) {
@@ -773,6 +777,16 @@ func (s *Store) DeleteSession(sessionID string) error {
 
 func (s *Store) DeleteUserSessions(userID uint) error {
 	return s.db.Delete(&Session{}, "user_id = ?", userID).Error
+}
+
+// DeleteOtherUserSessions revokes all of the user's sessions except
+// keepSessionID.
+func (s *Store) DeleteOtherUserSessions(userID uint, keepSessionID string) error {
+	return deleteOtherUserSessions(s.db, userID, keepSessionID)
+}
+
+func deleteOtherUserSessions(db *gorm.DB, userID uint, keepSessionID string) error {
+	return db.Delete(&Session{}, "user_id = ? AND id <> ?", userID, keepSessionID).Error
 }
 
 func (s *Store) CreateCardRead(r *CardRead) error {

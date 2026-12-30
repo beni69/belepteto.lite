@@ -12,6 +12,8 @@ just card reads, door open/deny, and card pairing for a single door.
   always-allowed or time-limited entry, and manage multiple scheduled entry
   windows.
 - **Users** pair cards to themselves from the web UI and manage their labels.
+  They can also sign out their other sessions, which happens automatically when
+  they change their password.
 - A **door controller** (cardreader hardware) connects over MQTT. When a card
   is read, the server decides open or deny and replies to the controller. All
   access decisions live in the server; the device is stateless.

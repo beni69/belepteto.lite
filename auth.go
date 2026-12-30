@@ -50,8 +50,8 @@ func (s *server) startSession(w http.ResponseWriter, r *http.Request, userID uin
 }
 
 func (s *server) clearSession(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(sessionCookie); err == nil {
-		_ = s.store.DeleteSession(c.Value)
+	if id := sessionID(r); id != "" {
+		_ = s.store.DeleteSession(id)
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
@@ -67,12 +67,22 @@ func (s *server) secureCookies(r *http.Request) bool {
 	return r.TLS != nil || (s.sso != nil && s.sso.secureCookies)
 }
 
-func (s *server) currentUser(r *http.Request) *User {
+// sessionID returns the session the request was made with, or "" if it has none.
+// The value is a login credential: never render or log it.
+func sessionID(r *http.Request) string {
 	c, err := r.Cookie(sessionCookie)
 	if err != nil {
+		return ""
+	}
+	return c.Value
+}
+
+func (s *server) currentUser(r *http.Request) *User {
+	id := sessionID(r)
+	if id == "" {
 		return nil
 	}
-	u, err := s.store.SessionUser(c.Value)
+	u, err := s.store.SessionUser(id)
 	if err != nil {
 		return nil
 	}
@@ -85,11 +95,17 @@ func userFromContext(ctx context.Context) *User {
 }
 
 // RequireAuth redirects unauthenticated requests to /login and otherwise stores
-// the user in the request context
+// the user in the request context. HTMX would follow a regular redirect and swap
+// the login page into a fragment, so it is told to navigate instead.
 func (s *server) RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u := s.currentUser(r)
 		if u == nil {
+			if r.Header.Get("HX-Request") == "true" {
+				w.Header().Set("HX-Redirect", "/login")
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
