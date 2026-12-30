@@ -760,25 +760,25 @@ func (s *Store) ListEntries(filter logFilter, limit, offset int) ([]EntryView, i
 	return views, total, err
 }
 
-// CardReadsBefore returns up to limit matching card reads with an ID below
-// beforeID, latest recorded first. A beforeID of 0 starts from the latest row.
+// CardReadsBefore returns up to limit matching card reads that follow the row
+// beforeID in the log's newest-first order. A beforeID of 0 starts from the top.
 // Exports use it to walk the whole log in short queries: rows logged meanwhile
 // do not shift the batches, and no read lock is held while a client downloads.
 func (s *Store) CardReadsBefore(filter logFilter, beforeID uint, limit int) ([]CardReadView, error) {
 	q := s.cardReadLog(filter)
 	if beforeID != 0 {
-		q = q.Where("card_reads.id < ?", beforeID)
+		q = q.Where("(card_reads.created_at, card_reads.id) < (SELECT created_at, id FROM card_reads WHERE id = ?)", beforeID)
 	}
-	return scanCardReads(q.Order("card_reads.id DESC").Limit(limit))
+	return scanCardReads(q.Order("card_reads.created_at DESC, card_reads.id DESC").Limit(limit))
 }
 
 // EntriesBefore is CardReadsBefore for the entry log.
 func (s *Store) EntriesBefore(filter logFilter, beforeID uint, limit int) ([]EntryView, error) {
 	q := s.entryLog(filter)
 	if beforeID != 0 {
-		q = q.Where("entries.id < ?", beforeID)
+		q = q.Where("(entries.created_at, entries.id) < (SELECT created_at, id FROM entries WHERE id = ?)", beforeID)
 	}
-	return scanEntries(q.Order("entries.id DESC").Limit(limit))
+	return scanEntries(q.Order("entries.created_at DESC, entries.id DESC").Limit(limit))
 }
 
 // SeedAdmin creates an initial admin user if the users table is empty. It

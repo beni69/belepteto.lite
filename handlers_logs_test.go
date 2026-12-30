@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -310,6 +311,68 @@ func TestLogExportCoversAllBatches(t *testing.T) {
 		if len(records) != extra+3 || len(seen) != extra+3 {
 			t.Errorf("%s: %d rows, %d distinct, want %d", target, len(records), len(seen), extra+3)
 		}
+	}
+}
+
+// Rows can be recorded out of time order. The export must still match the page,
+// including across batches and for rows with equal timestamps.
+func TestLogExportOrderMatchesPage(t *testing.T) {
+	f := newLogFixture(t)
+	base := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	for _, minute := range []int{3, 1, 4, 1, 5, 2, 1} {
+		at := base.Add(time.Duration(minute)*time.Minute + 500*time.Millisecond)
+		f.addEntry(t, f.alice, "", at)
+		f.addRead(t, f.alice, "AA:11:22:33", true, at)
+	}
+
+	entries, total, err := f.store.ListEntries(logFilter{}, 100, 0)
+	if err != nil {
+		t.Fatalf("list entries: %v", err)
+	}
+	reads, readTotal, err := f.store.ListCardReads(logFilter{}, 100, 0)
+	if err != nil {
+		t.Fatalf("list card reads: %v", err)
+	}
+	var want, got []uint
+	for _, row := range entries {
+		want = append(want, row.ID)
+	}
+	for last := uint(0); len(got) <= int(total); {
+		rows, err := f.store.EntriesBefore(logFilter{}, last, 2)
+		if err != nil {
+			t.Fatalf("entries before %d: %v", last, err)
+		}
+		if len(rows) == 0 {
+			break
+		}
+		for _, row := range rows {
+			got = append(got, row.ID)
+			last = row.ID
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("exported entries = %v, want %v", got, want)
+	}
+
+	want, got = nil, nil
+	for _, row := range reads {
+		want = append(want, row.ID)
+	}
+	for last := uint(0); len(got) <= int(readTotal); {
+		rows, err := f.store.CardReadsBefore(logFilter{}, last, 2)
+		if err != nil {
+			t.Fatalf("card reads before %d: %v", last, err)
+		}
+		if len(rows) == 0 {
+			break
+		}
+		for _, row := range rows {
+			got = append(got, row.ID)
+			last = row.ID
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("exported card reads = %v, want %v", got, want)
 	}
 }
 

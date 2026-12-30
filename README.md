@@ -189,7 +189,7 @@ Dates and times in the filters use the browser's time zone, like the times shown
 in the logs. A range includes its start and excludes its end.
 
 **Export CSV** downloads every record that matches the active filters, not only
-the visible page, latest recorded first:
+the visible page, newest first:
 
 | Column | Content |
 | --- | --- |

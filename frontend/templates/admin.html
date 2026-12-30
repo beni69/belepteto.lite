@@ -229,7 +229,7 @@
       <h2>Entry log</h2>
     </summary>
     <p class="panel-description">Authorized entries and remote open requests.</p>
-    <form id="entry-log-filters" class="log-filters" hx-get="/htmx/admin/logs/entries" hx-target="#entry-log" hx-swap="outerHTML"
+    <form id="entry-log-filters" class="log-filters" autocomplete="off" hx-get="/htmx/admin/logs/entries" hx-target="#entry-log" hx-swap="outerHTML"
           hx-trigger="change delay:300ms" hx-sync="this:replace">
       <input type="hidden" name="tz" data-local-time-zone>
       <label>From <input type="datetime-local" name="from"></label>
@@ -258,7 +258,7 @@
       <h2>Card reads</h2>
     </summary>
     <p class="panel-description">Every card presented to the reader.</p>
-    <form id="cardread-log-filters" class="log-filters" hx-get="/htmx/admin/logs/cardreads" hx-target="#cardread-log" hx-swap="outerHTML"
+    <form id="cardread-log-filters" class="log-filters" autocomplete="off" hx-get="/htmx/admin/logs/cardreads" hx-target="#cardread-log" hx-swap="outerHTML"
           hx-trigger="change delay:300ms" hx-sync="this:replace">
       <input type="hidden" name="tz" data-local-time-zone>
       <label>From <input type="datetime-local" name="from"></label>
