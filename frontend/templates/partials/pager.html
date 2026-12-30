@@ -3,7 +3,7 @@
   <ul>
     <li>
       {{if .HasPrev}}
-        <button type="button" class="secondary outline button-with-icon" aria-label="Previous page" hx-get="{{.BaseURL}}?{{.PrevQuery}}" hx-target="#{{.TargetID}}" hx-swap="outerHTML">
+        <button type="button" class="secondary outline button-with-icon" aria-label="Previous page" hx-get="{{.BaseURL}}?{{.PrevQuery}}" hx-target="#{{.TargetID}}" hx-swap="outerHTML" hx-sync="#{{.TargetID}}-filters:replace">
           <svg class="icon" aria-hidden="true"><use href="#icon-arrow-left"></use></svg><span class="pager-label">Previous</span>
         </button>
       {{else}}
@@ -15,7 +15,7 @@
     <li><span class="pager-count">Page {{.Page}} of {{.TotalPages}}</span></li>
     <li>
       {{if .HasNext}}
-        <button type="button" class="secondary outline button-with-icon" aria-label="Next page" hx-get="{{.BaseURL}}?{{.NextQuery}}" hx-target="#{{.TargetID}}" hx-swap="outerHTML">
+        <button type="button" class="secondary outline button-with-icon" aria-label="Next page" hx-get="{{.BaseURL}}?{{.NextQuery}}" hx-target="#{{.TargetID}}" hx-swap="outerHTML" hx-sync="#{{.TargetID}}-filters:replace">
           <span class="pager-label">Next</span><svg class="icon" aria-hidden="true"><use href="#icon-arrow-right"></use></svg>
         </button>
       {{else}}

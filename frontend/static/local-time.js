@@ -17,6 +17,11 @@
     document.querySelectorAll("time[datetime]").forEach(formatLocalTime);
   }
 
+  // Tells the server which zone the datetime-local values of a form are in.
+  document.querySelectorAll("input[data-local-time-zone]").forEach((input) => {
+    input.value = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+  });
+
   formatLocalTimes();
   document.addEventListener("htmx:after:swap", formatLocalTimes);
 })();

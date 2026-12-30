@@ -24,7 +24,7 @@ func TestListCardReadsFilterAndJoin(t *testing.T) {
 	}
 
 	// All reads.
-	rows, total, err := store.ListCardReads(false, 20, 0)
+	rows, total, err := store.ListCardReads(logFilter{}, 20, 0)
 	if err != nil {
 		t.Fatalf("list all: %v", err)
 	}
@@ -43,7 +43,7 @@ func TestListCardReadsFilterAndJoin(t *testing.T) {
 	}
 
 	// Accepted only.
-	rows, total, err = store.ListCardReads(true, 20, 0)
+	rows, total, err = store.ListCardReads(logFilter{Result: "accepted"}, 20, 0)
 	if err != nil {
 		t.Fatalf("list accepted: %v", err)
 	}
@@ -64,14 +64,14 @@ func TestListCardReadsPagination(t *testing.T) {
 			t.Fatalf("seed %d: %v", i, err)
 		}
 	}
-	rows, total, err := store.ListCardReads(false, 20, 0)
+	rows, total, err := store.ListCardReads(logFilter{}, 20, 0)
 	if err != nil {
 		t.Fatalf("page 1: %v", err)
 	}
 	if total != 25 || len(rows) != 20 {
 		t.Fatalf("page1: total=%d rows=%d, want 25/20", total, len(rows))
 	}
-	rows, _, err = store.ListCardReads(false, 20, 20)
+	rows, _, err = store.ListCardReads(logFilter{}, 20, 20)
 	if err != nil {
 		t.Fatalf("page 2: %v", err)
 	}
@@ -90,7 +90,7 @@ func TestListEntriesJoin(t *testing.T) {
 	if err := store.CreateEntry(&Entry{UserID: u.ID, CardUID: &uid, CreatedAt: time.Now().UTC()}); err != nil {
 		t.Fatalf("entry: %v", err)
 	}
-	rows, total, err := store.ListEntries(20, 0)
+	rows, total, err := store.ListEntries(logFilter{}, 20, 0)
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -110,7 +110,7 @@ func TestAdminLogViewerForbiddenForNonAdmin(t *testing.T) {
 	seedUser(t, store, "user@example.com", "pw", false)
 	user := login(t, srv, "user@example.com", "pw")
 
-	for _, path := range []string{"/htmx/admin/logs/entries", "/htmx/admin/logs/cardreads"} {
+	for _, path := range []string{"/htmx/admin/logs/entries", "/htmx/admin/logs/cardreads", "/admin/logs/entries.csv", "/admin/logs/cardreads.csv"} {
 		resp, err := user.Get(srv.URL + path)
 		if err != nil {
 			t.Fatalf("get %s: %v", path, err)
@@ -130,7 +130,7 @@ func TestAdminLogViewerRenders(t *testing.T) {
 	_ = store.CreateCardRead(&CardRead{CardUID: "aa:bb:cc", UserID: &admin.ID, Accepted: true, CreatedAt: time.Now().UTC()})
 
 	client := login(t, srv, "admin@example.com", "pw")
-	for _, path := range []string{"/htmx/admin/logs/entries", "/htmx/admin/logs/cardreads"} {
+	for _, path := range []string{"/htmx/admin/logs/entries", "/htmx/admin/logs/cardreads", "/admin/logs/entries.csv", "/admin/logs/cardreads.csv"} {
 		resp, err := client.Get(srv.URL + path)
 		if err != nil {
 			t.Fatalf("get %s: %v", path, err)

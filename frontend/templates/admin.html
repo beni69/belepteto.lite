@@ -229,7 +229,25 @@
       <h2>Entry log</h2>
     </summary>
     <p class="panel-description">Authorized entries and remote open requests.</p>
-    <div id="entry-log" class="log-region" hx-get="/htmx/admin/logs/entries" hx-trigger="load" hx-swap="outerHTML">
+    <form id="entry-log-filters" class="log-filters" autocomplete="off" hx-get="/htmx/admin/logs/entries" hx-target="#entry-log" hx-swap="outerHTML"
+          hx-trigger="change delay:300ms" hx-sync="this:replace">
+      <input type="hidden" name="tz" data-local-time-zone>
+      <label>From <input type="datetime-local" name="from"></label>
+      <label>Until <input type="datetime-local" name="until"></label>
+      <label>
+        Person
+        <select name="user_id">
+          <option value="" selected>Everyone</option>
+          {{range .Users}}
+            <option value="{{.ID}}">{{.Email}}{{if not .Active}} (deactivated){{end}}</option>
+          {{end}}
+        </select>
+      </label>
+      <button type="reset" class="secondary outline button-compact"
+              hx-on:click="setTimeout(() => htmx.trigger(this.form, 'change'), 0)">Clear filters</button>
+    </form>
+    <small class="field-note log-filter-note">Times use your browser’s time zone. The end time is not included.</small>
+    <div id="entry-log" class="log-region" hx-get="/htmx/admin/logs/entries" hx-trigger="load" hx-swap="outerHTML" hx-sync="#entry-log-filters:replace">
       <p class="loading-state" aria-busy="true"><svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg>Loading entries…</p>
     </div>
   </details>
@@ -240,7 +258,33 @@
       <h2>Card reads</h2>
     </summary>
     <p class="panel-description">Every card presented to the reader.</p>
-    <div id="cardread-log" class="log-region" hx-get="/htmx/admin/logs/cardreads" hx-trigger="load" hx-swap="outerHTML">
+    <form id="cardread-log-filters" class="log-filters" autocomplete="off" hx-get="/htmx/admin/logs/cardreads" hx-target="#cardread-log" hx-swap="outerHTML"
+          hx-trigger="change delay:300ms" hx-sync="this:replace">
+      <input type="hidden" name="tz" data-local-time-zone>
+      <label>From <input type="datetime-local" name="from"></label>
+      <label>Until <input type="datetime-local" name="until"></label>
+      <label>
+        Person
+        <select name="user_id">
+          <option value="" selected>Everyone</option>
+          {{range .Users}}
+            <option value="{{.ID}}">{{.Email}}{{if not .Active}} (deactivated){{end}}</option>
+          {{end}}
+        </select>
+      </label>
+      <label>
+        Result
+        <select name="result">
+          <option value="" selected>All results</option>
+          <option value="accepted">Accepted</option>
+          <option value="denied">Denied</option>
+        </select>
+      </label>
+      <button type="reset" class="secondary outline button-compact"
+              hx-on:click="setTimeout(() => htmx.trigger(this.form, 'change'), 0)">Clear filters</button>
+    </form>
+    <small class="field-note log-filter-note">Times use your browser’s time zone. The end time is not included.</small>
+    <div id="cardread-log" class="log-region" hx-get="/htmx/admin/logs/cardreads" hx-trigger="load" hx-swap="outerHTML" hx-sync="#cardread-log-filters:replace">
       <p class="loading-state" aria-busy="true"><svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg>Loading card reads…</p>
     </div>
   </details>

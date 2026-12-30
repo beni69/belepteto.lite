@@ -148,7 +148,7 @@ func TestSuspendedCardIsDeniedWithoutDeletingCardOrHistory(t *testing.T) {
 	if got := waitFor(t, f.door); got != "deny 993" {
 		t.Fatalf("admin-suspended card doorControl = %q, want %q", got, "deny 993")
 	}
-	views, total, err := f.store.ListCardReads(false, 10, 0)
+	views, total, err := f.store.ListCardReads(logFilter{}, 10, 0)
 	if err != nil || total != 3 {
 		t.Fatalf("list card reads: total = %d, err = %v", total, err)
 	}
@@ -157,7 +157,7 @@ func TestSuspendedCardIsDeniedWithoutDeletingCardOrHistory(t *testing.T) {
 			t.Errorf("read (accepted %v) logged for %q, want %q", view.Accepted, view.Email, user.Email)
 		}
 	}
-	if _, entries, err := f.store.ListEntries(10, 0); err != nil || entries != 1 {
+	if _, entries, err := f.store.ListEntries(logFilter{}, 10, 0); err != nil || entries != 1 {
 		t.Errorf("entries = %d, %v; denied reads should not add any", entries, err)
 	}
 	if _, err := f.store.SetAdminUserCardActive(user.ID, card.ID, true); err != nil {
@@ -184,7 +184,7 @@ func TestAccessDeniedForInactiveUser(t *testing.T) {
 	if got := waitFor(t, f.door); got != "deny 9" {
 		t.Fatalf("doorControl = %q, want %q", got, "deny 9")
 	}
-	views, _, err := f.store.ListCardReads(false, 10, 0)
+	views, _, err := f.store.ListCardReads(logFilter{}, 10, 0)
 	if err != nil || len(views) != 1 || views[0].Accepted || views[0].Email != u.Email {
 		t.Errorf("read of a deactivated user's card = %+v, %v; want denied with the owner", views, err)
 	}

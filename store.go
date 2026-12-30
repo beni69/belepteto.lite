@@ -664,6 +664,7 @@ func (s *Store) CountUsers() (int64, error) {
 // CardReadView is a cardRead log row joined with the resolved user's email.
 // It intentionally contains only the safe UID prefix, never the stored hash.
 type CardReadView struct {
+	ID            uint
 	CardUIDPrefix string
 	Email         string // empty if the card was unknown
 	Accepted      bool
@@ -673,52 +674,115 @@ type CardReadView struct {
 // EntryView is an entry log row joined with the opener's email.
 // CardUIDPrefix is nil for remote opens.
 type EntryView struct {
+	ID            uint
 	Email         string
 	CardUIDPrefix *string
 	CreatedAt     time.Time
 }
 
-// ListCardReads returns cardRead log rows newest-first, paginated. When
-// acceptedOnly is true, only accepted reads are returned. It also returns the
-// total count for the active filter so the caller can paginate.
-func (s *Store) ListCardReads(acceptedOnly bool, limit, offset int) ([]CardReadView, int64, error) {
-	q := s.db.Model(&CardRead{})
-	if acceptedOnly {
+// logFilter selects entry and card-read log rows. Zero fields do not filter.
+type logFilter struct {
+	UserID uint
+	From   time.Time // inclusive
+	Until  time.Time // exclusive
+	Result string    // "accepted" or "denied"; card reads only
+}
+
+func (f logFilter) active() bool { return f != logFilter{} }
+
+// where applies the filters that both log tables share. Timestamps are stored
+// as UTC text, so the bounds must be UTC for the comparison to be correct.
+func (f logFilter) where(q *gorm.DB, table string) *gorm.DB {
+	if f.UserID != 0 {
+		q = q.Where(table+".user_id = ?", f.UserID)
+	}
+	if !f.From.IsZero() {
+		q = q.Where(table+".created_at >= ?", f.From.UTC())
+	}
+	if !f.Until.IsZero() {
+		q = q.Where(table+".created_at < ?", f.Until.UTC())
+	}
+	return q
+}
+
+func (s *Store) cardReadLog(filter logFilter) *gorm.DB {
+	q := filter.where(s.db.Model(&CardRead{}), "card_reads")
+	switch filter.Result {
+	case "accepted":
 		q = q.Where("card_reads.accepted = ?", true)
+	case "denied":
+		q = q.Where("card_reads.accepted = ?", false)
 	}
+	return q
+}
 
-	var total int64
-	if err := q.Count(&total).Error; err != nil {
-		return nil, 0, err
-	}
+func (s *Store) entryLog(filter logFilter) *gorm.DB {
+	return filter.where(s.db.Model(&Entry{}), "entries")
+}
 
+func scanCardReads(q *gorm.DB) ([]CardReadView, error) {
 	var views []CardReadView
 	err := q.
-		Select("card_reads.card_uid_prefix AS card_uid_prefix, card_reads.accepted AS accepted, card_reads.created_at AS created_at, users.email AS email").
+		Select("card_reads.id AS id, card_reads.card_uid_prefix AS card_uid_prefix, card_reads.accepted AS accepted, card_reads.created_at AS created_at, users.email AS email").
 		Joins("LEFT JOIN users ON users.id = card_reads.user_id").
-		Order("card_reads.created_at DESC").
-		Limit(limit).Offset(offset).
 		Scan(&views).Error
+	return views, err
+}
+
+func scanEntries(q *gorm.DB) ([]EntryView, error) {
+	var views []EntryView
+	err := q.
+		Select("entries.id AS id, entries.card_uid_prefix AS card_uid_prefix, entries.created_at AS created_at, users.email AS email").
+		Joins("LEFT JOIN users ON users.id = entries.user_id").
+		Scan(&views).Error
+	return views, err
+}
+
+// ListCardReads returns matching cardRead log rows newest-first, paginated. It
+// also returns the total count for the filter so the caller can paginate.
+func (s *Store) ListCardReads(filter logFilter, limit, offset int) ([]CardReadView, int64, error) {
+	var total int64
+	if err := s.cardReadLog(filter).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	views, err := scanCardReads(s.cardReadLog(filter).
+		Order("card_reads.created_at DESC, card_reads.id DESC").
+		Limit(limit).Offset(offset))
 	return views, total, err
 }
 
-// ListEntries returns entry log rows newest-first, paginated, with the total.
-func (s *Store) ListEntries(limit, offset int) ([]EntryView, int64, error) {
-	q := s.db.Model(&Entry{})
-
+// ListEntries returns matching entry log rows newest-first, paginated, with the
+// total count for the filter.
+func (s *Store) ListEntries(filter logFilter, limit, offset int) ([]EntryView, int64, error) {
 	var total int64
-	if err := q.Count(&total).Error; err != nil {
+	if err := s.entryLog(filter).Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-
-	var views []EntryView
-	err := q.
-		Select("entries.card_uid_prefix AS card_uid_prefix, entries.created_at AS created_at, users.email AS email").
-		Joins("LEFT JOIN users ON users.id = entries.user_id").
-		Order("entries.created_at DESC").
-		Limit(limit).Offset(offset).
-		Scan(&views).Error
+	views, err := scanEntries(s.entryLog(filter).
+		Order("entries.created_at DESC, entries.id DESC").
+		Limit(limit).Offset(offset))
 	return views, total, err
+}
+
+// CardReadsBefore returns up to limit matching card reads that follow the row
+// beforeID in the log's newest-first order. A beforeID of 0 starts from the top.
+// Exports use it to walk the whole log in short queries: rows logged meanwhile
+// do not shift the batches, and no read lock is held while a client downloads.
+func (s *Store) CardReadsBefore(filter logFilter, beforeID uint, limit int) ([]CardReadView, error) {
+	q := s.cardReadLog(filter)
+	if beforeID != 0 {
+		q = q.Where("(card_reads.created_at, card_reads.id) < (SELECT created_at, id FROM card_reads WHERE id = ?)", beforeID)
+	}
+	return scanCardReads(q.Order("card_reads.created_at DESC, card_reads.id DESC").Limit(limit))
+}
+
+// EntriesBefore is CardReadsBefore for the entry log.
+func (s *Store) EntriesBefore(filter logFilter, beforeID uint, limit int) ([]EntryView, error) {
+	q := s.entryLog(filter)
+	if beforeID != 0 {
+		q = q.Where("(entries.created_at, entries.id) < (SELECT created_at, id FROM entries WHERE id = ?)", beforeID)
+	}
+	return scanEntries(q.Order("entries.created_at DESC, entries.id DESC").Limit(limit))
 }
 
 // SeedAdmin creates an initial admin user if the users table is empty. It

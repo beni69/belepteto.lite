@@ -113,10 +113,10 @@ type CardRead struct {
 	CardUID string `gorm:"index;not null"`
 	// CardUIDPrefix contains the first two characters of the normalized UID for
 	// the admin log, without exposing the hash or raw UID.
-	CardUIDPrefix string `gorm:"column:card_uid_prefix"`
-	UserID        *uint  `gorm:"index"`
-	Accepted      bool   `gorm:"not null"`
-	CreatedAt     time.Time
+	CardUIDPrefix string    `gorm:"column:card_uid_prefix"`
+	UserID        *uint     `gorm:"index"`
+	Accepted      bool      `gorm:"not null"`
+	CreatedAt     time.Time `gorm:"index"`
 }
 
 type Entry struct {
@@ -127,6 +127,6 @@ type Entry struct {
 	CardUID *string `gorm:"index"`
 	// CardUIDPrefix is nil when CardUID is nil and otherwise contains the first
 	// two characters of the normalized UID for the admin log.
-	CardUIDPrefix *string `gorm:"column:card_uid_prefix"`
-	CreatedAt     time.Time
+	CardUIDPrefix *string   `gorm:"column:card_uid_prefix"`
+	CreatedAt     time.Time `gorm:"index"`
 }

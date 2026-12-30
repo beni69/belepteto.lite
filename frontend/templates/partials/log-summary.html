@@ -1,0 +1,6 @@
+{{define "log-summary"}}
+<div class="log-summary">
+  <span>{{.Total}} {{if .Filtered}}matching {{end}}{{if eq .Total 1}}record{{else}}records{{end}}</span>
+  <a href="{{.ExportURL}}" role="button" class="secondary outline button-compact button-with-icon"><svg class="icon" aria-hidden="true"><use href="#icon-download"></use></svg><span>Export CSV</span></a>
+</div>
+{{end}}

@@ -1,17 +1,9 @@
 {{define "cardread-log"}}
 <div id="cardread-log" class="log-region">
-  <div class="filter-row">
-    <label class="toggle-row filter-toggle">
-      <input type="checkbox" role="switch"
-             {{if .AcceptedOnly}}checked{{end}}
-             hx-get="/htmx/admin/logs/cardreads?accepted={{if .AcceptedOnly}}0{{else}}1{{end}}"
-             hx-target="#cardread-log" hx-swap="outerHTML">
-      <svg class="icon" aria-hidden="true"><use href="#icon-filter"></use></svg>
-      <span>Accepted reads only</span>
-    </label>
-  </div>
-
-  {{if .Rows}}
+  {{if .Error}}
+    <p class="form-error" role="alert">{{.Error}}</p>
+  {{else if .Rows}}
+    {{template "log-summary" .}}
     <div class="event-list-header cardread-event-grid" aria-hidden="true">
       <span>Time</span><span>Card UID prefix</span><span>User</span><span>Result</span>
     </div>
@@ -47,7 +39,7 @@
     </ol>
     {{template "pager" .}}
   {{else}}
-    <p class="empty-state"><svg class="icon" aria-hidden="true"><use href="#icon-card"></use></svg>No card reads{{if .AcceptedOnly}} accepted{{end}} yet.</p>
+    <p class="empty-state"><svg class="icon" aria-hidden="true"><use href="#icon-card"></use></svg>{{if .Filtered}}No card reads match these filters.{{else}}No card reads yet.{{end}}</p>
   {{end}}
 </div>
 {{end}}

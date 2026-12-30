@@ -824,21 +824,48 @@ body.app-shell {
   text-align: right;
 }
 
-.filter-row {
+.log-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  align-items: end;
+  gap: 0.75rem;
+  margin: 0 0 0.75rem;
+}
+
+.log-filters > label {
+  min-width: 0;
+  margin: 0;
+}
+
+.log-filters input,
+.log-filters select {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.log-filters > button {
+  margin: 0;
+}
+
+.log-filter-note {
+  margin: 0 0 1rem;
+}
+
+.log-summary {
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
   margin-bottom: 0.75rem;
+  color: var(--pico-muted-color);
+  font-size: 0.9rem;
 }
 
-.filter-toggle {
-  width: fit-content;
-  padding: 0.45rem 0.7rem;
-  border: 1px solid var(--pico-muted-border-color);
-  border-radius: 999px;
-}
-
-.filter-toggle .icon {
-  color: var(--pico-primary);
+.log-summary > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
 }
 
 .log-region {
@@ -1194,10 +1221,6 @@ body.app-shell {
 
   .grant-actions .button-with-icon {
     width: 100%;
-  }
-
-  .filter-row {
-    justify-content: flex-start;
   }
 
   .pager button {
