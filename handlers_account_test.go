@@ -103,6 +103,33 @@ func TestRevokeOtherSessionsRequiresLogin(t *testing.T) {
 	assertSession(t, srv, client, "existing session", true)
 }
 
+// HTMX must navigate to the login page instead of swapping it into a fragment.
+func TestRevokedSessionRedirectsHTMX(t *testing.T) {
+	srv, store := authTestServer(t)
+	seedUser(t, store, "u@example.com", "pw", false)
+	current := login(t, srv, "u@example.com", "pw")
+	other := login(t, srv, "u@example.com", "pw")
+	postAccount(t, srv, current, "/htmx/account/sessions/revoke-others", nil)
+
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/htmx/account/password", nil)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("HX-Request", "true")
+	resp, err := other.Do(req)
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusUnauthorized || resp.Header.Get("HX-Redirect") != "/login" {
+		t.Errorf("got %d with HX-Redirect %q, want 401 to /login", resp.StatusCode, resp.Header.Get("HX-Redirect"))
+	}
+	if len(body) != 0 {
+		t.Errorf("unexpected body: %s", body)
+	}
+}
+
 func TestRevokeOtherSessionsSSO(t *testing.T) {
 	provider := newFakeOIDCProvider(t)
 	srv, store := newOIDCTestServer(t, provider, "")

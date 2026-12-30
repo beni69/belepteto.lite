@@ -95,11 +95,17 @@ func userFromContext(ctx context.Context) *User {
 }
 
 // RequireAuth redirects unauthenticated requests to /login and otherwise stores
-// the user in the request context
+// the user in the request context. HTMX would follow a regular redirect and swap
+// the login page into a fragment, so it is told to navigate instead.
 func (s *server) RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u := s.currentUser(r)
 		if u == nil {
+			if r.Header.Get("HX-Request") == "true" {
+				w.Header().Set("HX-Redirect", "/login")
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
