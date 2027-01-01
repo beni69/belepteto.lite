@@ -291,6 +291,12 @@ func TestAdminCanGrantAndRevokeAdminPrivileges(t *testing.T) {
 	if strings.Contains(string(body), fmt.Sprintf(`hx-post="/htmx/admin/users/%d/admin"`, me.ID)) {
 		t.Error("admin user list should not show a role control for the current admin")
 	}
+	if !strings.Contains(string(body), fmt.Sprintf(`hx-post="/htmx/admin/users/%d/deactivate"`, target.ID)) {
+		t.Error("admin user list should offer deactivating the other user")
+	}
+	if strings.Contains(string(body), fmt.Sprintf(`hx-post="/htmx/admin/users/%d/deactivate"`, me.ID)) {
+		t.Error("admin user list should not offer deactivating the current admin")
+	}
 
 	resp, err = targetClient.Get(srv.URL + "/admin")
 	if err != nil {
@@ -337,6 +343,11 @@ func TestAdminCanGrantAndRevokeAdminPrivileges(t *testing.T) {
 	}
 	if !strings.Contains(string(body), "Grant admin privileges") {
 		t.Errorf("demoted user row should offer granting admin privileges: %s", body)
+	}
+	// The toggle must point at the actions it collapses on narrow screens.
+	menuID := fmt.Sprintf("user-more-actions-%d", target.ID)
+	if !strings.Contains(string(body), `aria-expanded="false" aria-controls="`+menuID+`"`) || !strings.Contains(string(body), `id="`+menuID+`"`) {
+		t.Errorf("user row should have a toggle for %s: %s", menuID, body)
 	}
 
 	resp, err = targetClient.Get(srv.URL + "/admin")
@@ -461,6 +472,44 @@ func TestAdminCannotDeactivateSelf(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("self-deactivate: status = %d, want 400", resp.StatusCode)
 	}
+}
+
+func TestAdminUserRowKeepsPairingProgress(t *testing.T) {
+	srv, store, svc := authTestServerWithServices(t)
+	seedUser(t, store, "admin@example.com", "pw", true)
+	target := seedUser(t, store, "target@example.com", "pw", false)
+	admin := login(t, srv, "admin@example.com", "pw")
+	pollURL := fmt.Sprintf(`hx-get="/htmx/admin/users/%d/pair/status"`, target.ID)
+	startURL := fmt.Sprintf(`hx-post="/htmx/admin/users/%d/pair"`, target.ID)
+
+	// Both the replaced row and the reloaded list must match the pairing state.
+	check := func(step string, waiting bool) {
+		t.Helper()
+		row, err := admin.PostForm(fmt.Sprintf("%s/htmx/admin/users/%d/admin", srv.URL, target.ID), url.Values{"admin": {"false"}})
+		if err != nil {
+			t.Fatalf("%s: update row: %v", step, err)
+		}
+		list, err := admin.Get(srv.URL + "/htmx/admin/users")
+		if err != nil {
+			t.Fatalf("%s: load list: %v", step, err)
+		}
+		for name, resp := range map[string]*http.Response{"row": row, "list": list} {
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if got := strings.Contains(string(body), pollURL); got != waiting {
+				t.Errorf("%s: %s polls pairing = %v, want %v", step, name, got, waiting)
+			}
+			if got := strings.Contains(string(body), startURL); got == waiting {
+				t.Errorf("%s: %s offers pairing = %v, want %v", step, name, got, !waiting)
+			}
+		}
+	}
+
+	check("before pairing", false)
+	svc.access.StartAdminPairing(target.ID)
+	check("while pairing", true)
+	svc.access.onTimeout(target.ID)
+	check("after timeout", false)
 }
 
 func TestAdminCanRenameAndUnpairUserCard(t *testing.T) {

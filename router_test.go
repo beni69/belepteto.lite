@@ -50,6 +50,7 @@ func TestStaticAssets(t *testing.T) {
 		"/static/htmx.min.js",
 		"/static/app.css",
 		"/static/door-open.js",
+		"/static/user-actions.js",
 		"/static/assets/logo/Logo.gif",
 		"/static/assets/logo/Logo.png",
 		"/static/assets/logo/favicon-32.png",
