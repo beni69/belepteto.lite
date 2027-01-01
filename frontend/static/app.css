@@ -638,6 +638,17 @@ body.app-shell {
   margin: 0;
 }
 
+/* Pico draws the focus ring around the whole role="group". These buttons are
+   separate, so show it on the focused one instead. */
+.user-actions {
+  box-shadow: none;
+}
+
+.user-actions .button-with-icon:focus-visible {
+  outline: 0.2rem solid var(--pico-primary-focus);
+  outline-offset: 0.2rem;
+}
+
 .user-more-actions {
   display: contents;
 }
