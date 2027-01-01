@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -266,5 +267,43 @@ func TestCardRoutesRequireAuth(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Errorf("unauthenticated /htmx/cards: status = %d, want 303", resp.StatusCode)
+	}
+}
+
+var pairAnotherButton = regexp.MustCompile(`<button[^>]* hx-(get|post)="([^"]+)"[^>]*>\s*<svg[^>]*>.*?</svg><span>Pair another</span>`)
+
+// TestPairAnotherStartsNewPairing sends the request the "Pair another" button
+// is wired to, so it fails if the button only shows the previous result again.
+func TestPairAnotherStartsNewPairing(t *testing.T) {
+	srv, store, svc := authTestServerWithServices(t)
+	user := seedUser(t, store, "u@example.com", "pw", false)
+	client := login(t, srv, user.Email, "pw")
+	swipe := func(uid string) {
+		t.Helper()
+		if err := svc.broker.PublishString(svc.topics.CardRead(), fmt.Sprintf(`{"cards":[{"cardID":%q}],"id":1,"timestamp":0}`, uid), QoSExactlyOnce); err != nil {
+			t.Fatalf("publish cardRead: %v", err)
+		}
+		waitForCondition(t, func() bool {
+			return svc.access.PairingStatusFor(user.ID).State == PairingPaired
+		})
+	}
+
+	if _, body := send(t, client, http.MethodPost, srv.URL+"/htmx/cards/pair", nil); !strings.Contains(body, "Waiting for a card swipe") {
+		t.Fatalf("first pairing did not start: %s", body)
+	}
+	swipe("aa:01")
+
+	body := getBody(t, client, srv.URL+"/htmx/cards/pair/status")
+	button := pairAnotherButton.FindStringSubmatch(body)
+	if button == nil {
+		t.Fatalf("no Pair another button after pairing: %s", body)
+	}
+	if _, body := send(t, client, strings.ToUpper(button[1]), srv.URL+button[2], nil); !strings.Contains(body, "Waiting for a card swipe") {
+		t.Fatalf("Pair another did not start a new pairing: %s", body)
+	}
+	swipe("aa:02")
+
+	if cards, err := store.CardsByUser(user.ID); err != nil || len(cards) != 2 {
+		t.Errorf("got %d cards (%v), want 2", len(cards), err)
 	}
 }

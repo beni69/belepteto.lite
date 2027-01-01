@@ -7,7 +7,7 @@
     </div>
   {{else if eq .State "paired"}}
     <p class="status-message status-success" role="status"><svg class="icon" aria-hidden="true"><use href="#icon-check-circle"></use></svg>{{.Message}}</p>
-    <button type="button" class="secondary outline button-with-icon" hx-get="/htmx/cards/pair/status" hx-target="#pair-area" hx-swap="outerHTML">
+    <button type="button" class="secondary outline button-with-icon" hx-post="/htmx/cards/pair" hx-target="#pair-area" hx-swap="outerHTML">
       <svg class="icon" aria-hidden="true"><use href="#icon-card-plus"></use></svg><span>Pair another</span>
     </button>
     <div hx-get="/htmx/cards" hx-target="#card-list" hx-swap="outerHTML" hx-trigger="load"></div>

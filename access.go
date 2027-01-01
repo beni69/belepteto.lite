@@ -132,8 +132,9 @@ func (a *AccessService) Close() {
 }
 
 // StartPairing begins a pairing session in which userID adds a card to their own
-// account. It is denied if the card policy does not allow that. If a session is
-// already active (for anyone), the request is rejected as busy.
+// account. It is denied if the card policy does not allow that. If a session for
+// another account is already active, the request is rejected as busy. If one for
+// this account is active, it simply continues.
 func (a *AccessService) StartPairing(userID uint) {
 	a.startPairing(pairingSession{userID: userID})
 }
@@ -146,6 +147,16 @@ func (a *AccessService) StartAdminPairing(userID uint) {
 
 func (a *AccessService) startPairing(session pairingSession) {
 	userID := session.userID
+
+	// A double click, a reload, or a second tab can start the same pairing
+	// again. The reader is still waiting for the card, so keep reporting that.
+	a.mu.Lock()
+	active := a.pairing != nil && a.pairing.userID == userID
+	a.mu.Unlock()
+	if active {
+		return
+	}
+
 	if err := a.store.CheckCardPairing(userID, session.byAdmin); err != nil {
 		a.setResult(userID, a.pairingFailure(err))
 		return
@@ -153,7 +164,11 @@ func (a *AccessService) startPairing(session pairingSession) {
 
 	a.mu.Lock()
 	if a.pairing != nil {
+		own := a.pairing.userID == userID // started since the check above
 		a.mu.Unlock()
+		if own {
+			return
+		}
 		a.setResult(userID, PairingStatus{State: PairingBusy, Message: "The reader is busy with another pairing. Try again shortly."})
 		return
 	}
