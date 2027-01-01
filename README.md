@@ -118,6 +118,9 @@ protocol:
 
 - **Subscribes** to `controller/{id}/cardRead` — card scans reported by the
   reader (a batch of cards with a correlation `id`).
+- **Subscribes** to `controller/{id}/entries` — card decisions the controller
+  made without the server, and openings with the physical button. The controller
+  reports them once the server is available again.
 - **Publishes** to `controller/{id}/doorControl` — plaintext `open <id>`,
   `deny <id>`, or `ignore <id>` for card reads (echoing the cardRead id), plus
   plain `open` for authorized remote opens from the signed-in web UI.
@@ -182,10 +185,29 @@ cards is set in the [card settings](#card-permissions-and-limit).
 
 ## Access logs and CSV export
 
-The admin page has two logs: the **entry log** lists authorized entries and
-remote open requests, and **card reads** lists every card presented to the
-reader. Both can be filtered by person and by date and time, and card reads also
-by result. Filters combine, and they stay in effect while paging.
+The admin page has two logs: the **entry log** lists authorized entries, remote
+open requests, and openings with the physical button, and **card reads** lists
+every card presented to the reader. Both can be filtered by person and by date
+and time, and card reads also by result. Filters combine, and they stay in
+effect while paging.
+
+Both logs show the **source** of each event:
+
+| Source | Meaning |
+| --- | --- |
+| Server | The server made the decision |
+| Offline | The controller decided from its own card list because the server was not available |
+| Timeout | The controller decided from its own card list because the server did not answer in time |
+| Manual | The door was opened with the physical button; entry log only, never linked to a person |
+
+Events reported by the controller are logged at the time they happened, or at the
+time of receipt if the controller sends no time or an implausible one: before
+2024, or more than 5 minutes ahead of the server. An event that is delivered
+twice with the same time is logged once. A card
+belongs to whoever it is paired to when the report arrives; if it has been
+unpaired since, the event is logged without a person. After a timeout, the server
+may also have logged its own late decision, so one scan can appear twice: once as
+Server and once as Timeout.
 
 Dates and times in the filters use the browser's time zone, like the times shown
 in the logs. A range includes its start and excludes its end.
@@ -195,10 +217,11 @@ the visible page, newest first:
 
 | Column | Content |
 | --- | --- |
-| `timestamp_utc` | When the server recorded the event: RFC 3339 in UTC, to the second, for example `2026-03-03T12:00:00Z` |
-| `user` | Email of the person; empty if the card was not paired to anyone |
-| `card_uid_prefix` | First two characters of the card UID; empty for remote opens |
+| `timestamp_utc` | When the event happened: RFC 3339 in UTC, to the second, for example `2026-03-03T12:00:00Z` |
+| `user` | Email of the person; empty if the card was not paired to anyone or the door was opened with the button |
+| `card_uid_prefix` | First two characters of the card UID; empty for remote opens and the button |
 | `result` | `accepted` or `denied`; card reads only |
+| `source` | `server`, `offline`, `timeout`, or `manual` |
 
 Timestamps are always in UTC, regardless of the time zone used for filtering.
 Exports never contain full card UIDs, UID hashes, or session data. A value that

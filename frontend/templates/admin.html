@@ -228,7 +228,7 @@
       <span class="panel-header-icon"><svg class="icon" aria-hidden="true"><use href="#icon-door"></use></svg></span>
       <h2>Entry log</h2>
     </summary>
-    <p class="panel-description">Authorized entries and remote open requests.</p>
+    <p class="panel-description">Authorized entries, remote open requests, and openings with the physical button.</p>
     <form id="entry-log-filters" class="log-filters" autocomplete="off" hx-get="/htmx/admin/logs/entries" hx-target="#entry-log" hx-swap="outerHTML"
           hx-trigger="change delay:300ms" hx-sync="this:replace">
       <input type="hidden" name="tz" data-local-time-zone>

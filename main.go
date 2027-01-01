@@ -164,21 +164,23 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+
+	// Subscribe before the broker accepts connections, and close only after it
+	// stopped (every return below closes it), so that no reported event is lost.
+	topics := NewControllerTopics(cfg.controllerID)
+	access := NewAccessService(store, broker, topics, logger)
+	if err := access.Start(); err != nil {
+		return fmt.Errorf("start access service: %w", err)
+	}
+	defer access.Close()
+
 	if err := broker.Start(); err != nil {
 		return fmt.Errorf("start mqtt broker: %w", err)
 	}
 	logger.Info("mqtt broker listening", "addr", cfg.mqttAddr, "controller", cfg.controllerID)
 
-	topics := NewControllerTopics(cfg.controllerID)
-	access := NewAccessService(store, broker, topics, logger)
-	if err := access.Start(); err != nil {
-		_ = broker.Close()
-		return fmt.Errorf("start access service: %w", err)
-	}
-
 	dbsync := NewDBSync(store, broker, topics, logger)
 	if err := dbsync.Start(); err != nil {
-		access.Close()
 		_ = broker.Close()
 		return fmt.Errorf("start controller localDB sync: %w", err)
 	}
@@ -205,7 +207,6 @@ func run(logger *slog.Logger) error {
 	select {
 	case err := <-serverErr:
 		dbsync.Close()
-		access.Close()
 		_ = broker.Close()
 		return err
 	case <-rootCtx.Done():
@@ -216,7 +217,6 @@ func run(logger *slog.Logger) error {
 	defer cancel()
 
 	dbsync.Close()
-	access.Close()
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		_ = broker.Close()

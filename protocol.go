@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"time"
@@ -56,12 +57,74 @@ type ScannedCard struct {
 }
 
 // EntryMsg reports offline/timeout/manual openings the controller handled on its
-// own, sent once the server is reachable again.
+// own, sent once the server is reachable again. Use ParseEntryMsg to decode it.
 type EntryMsg struct {
-	Type      string  `json:"type"` // offline/timeout/manual
-	Card      string  `json:"card"`
-	Accepted  bool    `json:"accepted"`
-	Timestamp float64 `json:"timestamp"`
+	Type      string // EntryOffline, EntryTimeout, or EntryManual
+	Card      string // empty for EntryManual
+	Accepted  bool   // always true for EntryManual
+	Timestamp float64
+}
+
+// EntryMsg types.
+const (
+	EntryOffline = "offline" // card decided from the localDB without a server
+	EntryTimeout = "timeout" // card decided from the localDB after no timely reply
+	EntryManual  = "manual"  // opened with the physical button
+)
+
+// ParseEntryMsg decodes an entries message and reports why it cannot be
+// recorded. The spec leaves card undefined for manual openings, so there it may
+// hold anything and is ignored. The spec defines accepted as a boolean, but the
+// firmware sends it as a string, so both are valid.
+func ParseEntryMsg(payload []byte) (EntryMsg, error) {
+	var raw struct {
+		Type      string          `json:"type"`
+		Card      json.RawMessage `json:"card"`
+		Accepted  json.RawMessage `json:"accepted"`
+		Timestamp float64         `json:"timestamp"`
+	}
+	if err := json.Unmarshal(payload, &raw); err != nil {
+		return EntryMsg{}, err
+	}
+
+	msg := EntryMsg{Type: raw.Type, Timestamp: raw.Timestamp}
+	switch raw.Type {
+	case EntryManual:
+		msg.Accepted = true
+	case EntryOffline, EntryTimeout:
+		if len(raw.Card) > 0 {
+			if err := json.Unmarshal(raw.Card, &msg.Card); err != nil {
+				return EntryMsg{}, fmt.Errorf("%s entry card: %w", raw.Type, err)
+			}
+		}
+		if msg.Card == "" {
+			return EntryMsg{}, fmt.Errorf("%s entry has no card", raw.Type)
+		}
+		switch string(raw.Accepted) {
+		case `true`, `"true"`:
+			msg.Accepted = true
+		case `false`, `"false"`:
+		default:
+			return EntryMsg{}, fmt.Errorf("%s entry does not say if the card was accepted: %q", raw.Type, raw.Accepted)
+		}
+	default:
+		return EntryMsg{}, fmt.Errorf("unknown entry type %q", raw.Type)
+	}
+	return msg, nil
+}
+
+const (
+	// minEventTimestamp is 2024-01-01 UTC, before this software existed. A
+	// controller whose clock is not set yet counts from 1970.
+	minEventTimestamp = 1704067200
+	// maxEventClockSkew is how far a controller's clock may run ahead.
+	maxEventClockSkew = 5 * time.Minute
+)
+
+// PlausibleEventTime reports whether a spec timestamp can be the time of an
+// event that was received at the given time.
+func PlausibleEventTime(ts float64, received time.Time) bool {
+	return ts >= minEventTimestamp && ts <= float64(received.Add(maxEventClockSkew).Unix())
 }
 
 // DBPushMsg is one segment of the controller's localDB dump. All segments of a

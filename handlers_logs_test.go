@@ -55,7 +55,7 @@ func newLogFixture(t *testing.T) *logFixture {
 
 func (f *logFixture) addEntry(t *testing.T, user *User, uid string, at time.Time) {
 	t.Helper()
-	entry := &Entry{UserID: user.ID, CreatedAt: at}
+	entry := &Entry{UserID: &user.ID, CreatedAt: at}
 	if uid != "" {
 		entry.CardUID = &uid
 	}
@@ -193,8 +193,8 @@ func TestEmptyLogs(t *testing.T) {
 		}
 	}
 	for path, want := range map[string]string{
-		entryExportPath:    "timestamp_utc,user,card_uid_prefix\n",
-		cardReadExportPath: "timestamp_utc,user,card_uid_prefix,result\n",
+		entryExportPath:    "timestamp_utc,user,card_uid_prefix,source\n",
+		cardReadExportPath: "timestamp_utc,user,card_uid_prefix,result,source\n",
 	} {
 		if body := getBody(t, client, srv.URL+path); body != want {
 			t.Errorf("%s = %q, want only the header %q", path, body, want)
@@ -255,10 +255,10 @@ func TestLogExportContent(t *testing.T) {
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 
-	want := "timestamp_utc,user,card_uid_prefix,result\n" +
-		"2026-03-03T13:00:00Z,,CC,denied\n" +
-		"2026-03-03T12:01:00Z,bob@example.com,BB,denied\n" +
-		"2026-03-03T12:00:00Z,alice@example.com,AA,accepted\n"
+	want := "timestamp_utc,user,card_uid_prefix,result,source\n" +
+		"2026-03-03T13:00:00Z,,CC,denied,server\n" +
+		"2026-03-03T12:01:00Z,bob@example.com,BB,denied,server\n" +
+		"2026-03-03T12:00:00Z,alice@example.com,AA,accepted,server\n"
 	if string(body) != want {
 		t.Errorf("card-read export:\n%s\nwant:\n%s", body, want)
 	}
@@ -273,9 +273,9 @@ func TestLogExportContent(t *testing.T) {
 	}
 
 	// Remote opens have no card.
-	want = "timestamp_utc,user,card_uid_prefix\n" +
-		"2026-03-03T12:01:00Z,bob@example.com,\n" +
-		"2026-03-03T12:00:00Z,alice@example.com,AA\n"
+	want = "timestamp_utc,user,card_uid_prefix,source\n" +
+		"2026-03-03T12:01:00Z,bob@example.com,,server\n" +
+		"2026-03-03T12:00:00Z,alice@example.com,AA,server\n"
 	if got := getBody(t, f.client, f.srv.URL+entryExportPath+"?from=2026-03-03T00:00&tz=UTC"); got != want {
 		t.Errorf("entry export:\n%s\nwant:\n%s", got, want)
 	}
@@ -290,7 +290,7 @@ func TestLogExportCoversAllBatches(t *testing.T) {
 	for i := range extra {
 		at := base.Add(time.Duration(i) * time.Second)
 		reads[i] = CardRead{CardUID: "hash", CardUIDPrefix: "AA", UserID: &f.alice.ID, Accepted: true, CreatedAt: at}
-		entries[i] = Entry{UserID: f.alice.ID, CreatedAt: at}
+		entries[i] = Entry{UserID: &f.alice.ID, CreatedAt: at}
 	}
 	if err := f.store.db.CreateInBatches(reads, 100).Error; err != nil {
 		t.Fatalf("seed reads: %v", err)
@@ -382,7 +382,7 @@ func TestLogExportNeutralizesFormulas(t *testing.T) {
 	f.addRead(t, user, "@x:yy", true, time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC))
 
 	records := f.export(t, cardReadExportPath+"?user_id="+stringID(user.ID))
-	if got := joinRecords(records[1:]); got != "2026-06-01T00:00:00Z,'=cmd()@example.com,'@X,accepted" {
+	if got := joinRecords(records[1:]); got != "2026-06-01T00:00:00Z,'=cmd()@example.com,'@X,accepted,server" {
 		t.Errorf("exported row = %q", got)
 	}
 }
