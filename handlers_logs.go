@@ -176,7 +176,7 @@ func (s *server) handleAdminEntryExport(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	header := []string{"timestamp_utc", "user", "card_uid_prefix"}
+	header := []string{"timestamp_utc", "user", "card_uid_prefix", "source"}
 	s.exportLog(w, "entry-log.csv", header, func(beforeID uint) ([][]string, uint, error) {
 		rows, err := s.store.EntriesBefore(filter, beforeID, logExportBatchSize)
 		records := make([][]string, 0, len(rows))
@@ -185,7 +185,7 @@ func (s *server) handleAdminEntryExport(w http.ResponseWriter, r *http.Request) 
 			if row.CardUIDPrefix != nil {
 				prefix = *row.CardUIDPrefix
 			}
-			records = append(records, []string{csvTime(row.CreatedAt), csvText(row.Email), csvText(prefix)})
+			records = append(records, []string{csvTime(row.CreatedAt), csvText(row.Email), csvText(prefix), row.Source})
 			beforeID = row.ID
 		}
 		return records, beforeID, err
@@ -198,7 +198,7 @@ func (s *server) handleAdminCardReadExport(w http.ResponseWriter, r *http.Reques
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	header := []string{"timestamp_utc", "user", "card_uid_prefix", "result"}
+	header := []string{"timestamp_utc", "user", "card_uid_prefix", "result", "source"}
 	s.exportLog(w, "card-reads.csv", header, func(beforeID uint) ([][]string, uint, error) {
 		rows, err := s.store.CardReadsBefore(filter, beforeID, logExportBatchSize)
 		records := make([][]string, 0, len(rows))
@@ -207,7 +207,7 @@ func (s *server) handleAdminCardReadExport(w http.ResponseWriter, r *http.Reques
 			if row.Accepted {
 				result = "accepted"
 			}
-			records = append(records, []string{csvTime(row.CreatedAt), csvText(row.Email), csvText(row.CardUIDPrefix), result})
+			records = append(records, []string{csvTime(row.CreatedAt), csvText(row.Email), csvText(row.CardUIDPrefix), result, row.Source})
 			beforeID = row.ID
 		}
 		return records, beforeID, err

@@ -87,7 +87,7 @@ func TestListEntriesJoin(t *testing.T) {
 		t.Fatalf("create user: %v", err)
 	}
 	uid := "aa:bb:cc"
-	if err := store.CreateEntry(&Entry{UserID: u.ID, CardUID: &uid, CreatedAt: time.Now().UTC()}); err != nil {
+	if err := store.CreateEntry(&Entry{UserID: &u.ID, CardUID: &uid, CreatedAt: time.Now().UTC()}); err != nil {
 		t.Fatalf("entry: %v", err)
 	}
 	rows, total, err := store.ListEntries(logFilter{}, 20, 0)
@@ -126,7 +126,7 @@ func TestAdminLogViewerRenders(t *testing.T) {
 	srv, store := authTestServer(t)
 	admin := seedUser(t, store, "admin@example.com", "pw", true)
 	uid := "aa:bb:cc"
-	_ = store.CreateEntry(&Entry{UserID: admin.ID, CardUID: &uid, CreatedAt: time.Now().UTC()})
+	_ = store.CreateEntry(&Entry{UserID: &admin.ID, CardUID: &uid, CreatedAt: time.Now().UTC()})
 	_ = store.CreateCardRead(&CardRead{CardUID: "aa:bb:cc", UserID: &admin.ID, Accepted: true, CreatedAt: time.Now().UTC()})
 
 	client := login(t, srv, "admin@example.com", "pw")

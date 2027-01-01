@@ -107,6 +107,11 @@ type AccessGrantSync struct {
 	UpdatedAt   time.Time
 }
 
+// SourceServer marks log rows for events the server handled itself. Rows
+// reported by the controller afterwards use the EntryMsg type instead:
+// EntryOffline, EntryTimeout, or EntryManual.
+const SourceServer = "server"
+
 type CardRead struct {
 	ID uint `gorm:"primaryKey"`
 	// CardUID stores the SHA-256 hash of the normalized reader UID.
@@ -116,17 +121,22 @@ type CardRead struct {
 	CardUIDPrefix string    `gorm:"column:card_uid_prefix"`
 	UserID        *uint     `gorm:"index"`
 	Accepted      bool      `gorm:"not null"`
+	Source        string    `gorm:"not null;default:server"`
 	CreatedAt     time.Time `gorm:"index"`
 }
 
 type Entry struct {
-	ID     uint `gorm:"primaryKey"`
-	UserID uint `gorm:"index;not null"`
+	ID uint `gorm:"primaryKey"`
+	// UserID is nil if the person is not known: for openings with the physical
+	// button, and for cards that were unpaired before the controller reported
+	// that it had accepted them.
+	UserID *uint `gorm:"index"`
 	// CardUID is nil for entries opened without a card. When present, it stores
 	// the SHA-256 hash of the normalized reader UID.
 	CardUID *string `gorm:"index"`
 	// CardUIDPrefix is nil when CardUID is nil and otherwise contains the first
 	// two characters of the normalized UID for the admin log.
 	CardUIDPrefix *string   `gorm:"column:card_uid_prefix"`
+	Source        string    `gorm:"not null;default:server"`
 	CreatedAt     time.Time `gorm:"index"`
 }

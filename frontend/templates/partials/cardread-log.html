@@ -5,7 +5,7 @@
   {{else if .Rows}}
     {{template "log-summary" .}}
     <div class="event-list-header cardread-event-grid" aria-hidden="true">
-      <span>Time</span><span>Card UID prefix</span><span>User</span><span>Result</span>
+      <span>Time</span><span>Card UID prefix</span><span>User</span><span>Result</span><span>Source</span>
     </div>
     <ol class="event-list">
       {{range .Rows}}
@@ -32,6 +32,10 @@
                   <span class="status-pill status-negative"><svg class="icon" aria-hidden="true"><use href="#icon-x-circle"></use></svg>Denied</span>
                 {{end}}
               </dd>
+            </div>
+            <div class="event-field">
+              <dt>Source</dt>
+              <dd>{{template "log-source" .Source}}</dd>
             </div>
           </dl>
         </li>

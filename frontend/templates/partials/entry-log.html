@@ -5,7 +5,7 @@
   {{else if .Rows}}
     {{template "log-summary" .}}
     <div class="event-list-header entry-event-grid" aria-hidden="true">
-      <span>Time</span><span>User</span><span>Card UID prefix</span>
+      <span>Time</span><span>User</span><span>Card UID prefix</span><span>Source</span>
     </div>
     <ol class="event-list">
       {{range .Rows}}
@@ -21,7 +21,11 @@
             </div>
             <div class="event-field">
               <dt>Card UID prefix</dt>
-              <dd>{{if .CardUIDPrefix}}<code>{{.CardUIDPrefix}}</code>{{else}}<i>remote</i>{{end}}</dd>
+              <dd>{{if .CardUIDPrefix}}<code>{{.CardUIDPrefix}}</code>{{else if eq .Source "manual"}}<i>button</i>{{else}}<i>remote</i>{{end}}</dd>
+            </div>
+            <div class="event-field">
+              <dt>Source</dt>
+              <dd>{{template "log-source" .Source}}</dd>
             </div>
           </dl>
         </li>

@@ -56,13 +56,42 @@ type ScannedCard struct {
 }
 
 // EntryMsg reports offline/timeout/manual openings the controller handled on its
-// own, sent once the server is reachable again.
+// own, sent once the server is reachable again. For manual (button) openings
+// Card has no defined value and Accepted is always true.
 type EntryMsg struct {
-	Type      string  `json:"type"` // offline/timeout/manual
+	Type      string  `json:"type"` // EntryOffline, EntryTimeout, or EntryManual
 	Card      string  `json:"card"`
 	Accepted  bool    `json:"accepted"`
 	Timestamp float64 `json:"timestamp"`
 }
+
+// EntryMsg types.
+const (
+	EntryOffline = "offline" // card decided from the localDB without a server
+	EntryTimeout = "timeout" // card decided from the localDB after no timely reply
+	EntryManual  = "manual"  // opened with the physical button
+)
+
+// Validate reports why a message cannot be recorded.
+func (m EntryMsg) Validate() error {
+	switch m.Type {
+	case EntryOffline, EntryTimeout:
+		if m.Card == "" {
+			return fmt.Errorf("%s entry has no card", m.Type)
+		}
+	case EntryManual:
+	default:
+		return fmt.Errorf("unknown entry type %q", m.Type)
+	}
+	if m.Timestamp < 0 || m.Timestamp > maxEventTimestamp {
+		return fmt.Errorf("timestamp %v is out of range", m.Timestamp)
+	}
+	return nil
+}
+
+// maxEventTimestamp is the last second of year 9999. Later times do not fit the
+// text format in which the database stores and compares timestamps.
+const maxEventTimestamp = 253402300799
 
 // DBPushMsg is one segment of the controller's localDB dump. All segments of a
 // dump share the same ID; SegmentIndex is in [0, SegmentCount).

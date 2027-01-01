@@ -33,7 +33,8 @@ type PairingStatus struct {
 
 // AccessService handles card-read decisions, remote door opens, and the single
 // global card-pairing session. It subscribes to cardRead and publishes
-// doorControl / command responses.
+// doorControl / command responses. It also logs the events that the controller
+// handled on its own and reports on entries.
 type AccessService struct {
 	store   *Store
 	broker  *Broker
@@ -109,16 +110,19 @@ func (a *AccessService) OpenDoorForUser(userID uint) error {
 	if err := a.broker.PublishString(a.topics.DoorControl(), DoorOpen, QoSExactlyOnce); err != nil {
 		return err
 	}
-	if err := a.store.CreateEntry(&Entry{UserID: userID, CreatedAt: now}); err != nil {
+	if err := a.store.CreateEntry(&Entry{UserID: &userID, CreatedAt: now}); err != nil {
 		a.logger.Error("log remote door open", "user", userID, "err", err)
 	}
 	a.logger.Info("remote door open requested", "user", userID)
 	return nil
 }
 
-// Start subscribes to the controller's cardRead topic.
+// Start subscribes to the controller's cardRead and entries topics.
 func (a *AccessService) Start() error {
-	return a.broker.Subscribe(a.topics.CardRead(), a.onCardRead)
+	if err := a.broker.Subscribe(a.topics.CardRead(), a.onCardRead); err != nil {
+		return err
+	}
+	return a.broker.Subscribe(a.topics.Entries(), a.onEntry)
 }
 
 // Close stops any running pairing timer.
@@ -311,7 +315,7 @@ func (a *AccessService) handleAccessRead(msg CardReadMsg, received time.Time) {
 		// Record the entry (the door opening) for the matched user.
 		if matchedUser != nil {
 			if err := a.store.CreateEntry(&Entry{
-				UserID:    matchedUser.ID,
+				UserID:    &matchedUser.ID,
 				CardUID:   &matchedCardUID,
 				CreatedAt: received,
 			}); err != nil {
@@ -326,6 +330,63 @@ func (a *AccessService) handleAccessRead(msg CardReadMsg, received time.Time) {
 		a.logger.Error("publish deny", "err", err)
 	}
 	a.logger.Info("access denied", "readID", msg.ID)
+}
+
+// onEntry logs an event that the controller already handled without the server:
+// a card checked against its localDB, or an opening with the physical button. It
+// never publishes a door command.
+func (a *AccessService) onEntry(_ string, payload []byte) {
+	received := time.Now().UTC()
+
+	var msg EntryMsg
+	if err := json.Unmarshal(payload, &msg); err != nil {
+		a.logger.Error("parse entries", "err", err)
+		return
+	}
+	if err := msg.Validate(); err != nil {
+		a.logger.Error("invalid entries message", "err", err)
+		return
+	}
+	at := EventTime(msg.Timestamp, received)
+
+	if msg.Type == EntryManual {
+		if err := a.store.CreateEntry(&Entry{Source: msg.Type, CreatedAt: at}); err != nil {
+			a.logger.Error("log manual entry", "err", err)
+			return
+		}
+		a.logger.Info("manual door open reported", "at", at)
+		return
+	}
+
+	// The card may have been unpaired since, so an accepted card can have no
+	// owner. The opening still happened and is logged without a person.
+	var userID *uint
+	if _, user, err := a.store.CardOwner(msg.Card); err == nil {
+		userID = &user.ID
+	} else if !errors.Is(err, ErrNotFound) {
+		a.logger.Error("look up card owner", "err", err)
+	}
+
+	if err := a.store.CreateCardRead(&CardRead{
+		CardUID:   msg.Card,
+		UserID:    userID,
+		Accepted:  msg.Accepted,
+		Source:    msg.Type,
+		CreatedAt: at,
+	}); err != nil {
+		a.logger.Error("log reported cardRead", "err", err)
+	}
+	if msg.Accepted {
+		if err := a.store.CreateEntry(&Entry{
+			UserID:    userID,
+			CardUID:   &msg.Card,
+			Source:    msg.Type,
+			CreatedAt: at,
+		}); err != nil {
+			a.logger.Error("log reported entry", "err", err)
+		}
+	}
+	a.logger.Info("controller decision reported", "type", msg.Type, "accepted", msg.Accepted, "at", at)
 }
 
 // handlePairingRead assigns the first scanned card to the pairing user.

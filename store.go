@@ -51,6 +51,9 @@ func OpenStore(dsn string) (*Store, error) {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 
+	if err := migrateEntryUserOptional(db); err != nil {
+		return nil, fmt.Errorf("make entry user optional: %w", err)
+	}
 	if err := db.AutoMigrate(&User{}, &Session{}, &Card{}, &AccessGrant{}, &RecurringAccessSchedule{}, &AccessGrantSync{}, &CardRead{}, &Entry{}, &schemaMigration{}, &appSetting{}); err != nil {
 		return nil, fmt.Errorf("migrate schema: %w", err)
 	}
@@ -59,6 +62,26 @@ func OpenStore(dsn string) (*Store, error) {
 	}
 
 	return &Store{db: db}, nil
+}
+
+// migrateEntryUserOptional drops the NOT NULL constraint that entries.user_id
+// had before entries without a known person were recorded. AutoMigrate never
+// relaxes a constraint. This must run before AutoMigrate, which restores the
+// indexes that are lost when SQLite rebuilds the table.
+func migrateEntryUserOptional(db *gorm.DB) error {
+	if !db.Migrator().HasTable(&Entry{}) {
+		return nil
+	}
+	columns, err := db.Migrator().ColumnTypes(&Entry{})
+	if err != nil {
+		return err
+	}
+	for _, column := range columns {
+		if nullable, ok := column.Nullable(); column.Name() == "user_id" && ok && !nullable {
+			return db.Migrator().AlterColumn(&Entry{}, "UserID")
+		}
+	}
+	return nil
 }
 
 // migrateCardUID hashes existing plaintext UIDs and records the migration so
@@ -668,15 +691,17 @@ type CardReadView struct {
 	CardUIDPrefix string
 	Email         string // empty if the card was unknown
 	Accepted      bool
+	Source        string
 	CreatedAt     time.Time
 }
 
 // EntryView is an entry log row joined with the opener's email.
-// CardUIDPrefix is nil for remote opens.
+// CardUIDPrefix is nil for remote and manual opens.
 type EntryView struct {
 	ID            uint
-	Email         string
+	Email         string // empty if the person is not known
 	CardUIDPrefix *string
+	Source        string
 	CreatedAt     time.Time
 }
 
@@ -723,7 +748,7 @@ func (s *Store) entryLog(filter logFilter) *gorm.DB {
 func scanCardReads(q *gorm.DB) ([]CardReadView, error) {
 	var views []CardReadView
 	err := q.
-		Select("card_reads.id AS id, card_reads.card_uid_prefix AS card_uid_prefix, card_reads.accepted AS accepted, card_reads.created_at AS created_at, users.email AS email").
+		Select("card_reads.id AS id, card_reads.card_uid_prefix AS card_uid_prefix, card_reads.accepted AS accepted, card_reads.source AS source, card_reads.created_at AS created_at, users.email AS email").
 		Joins("LEFT JOIN users ON users.id = card_reads.user_id").
 		Scan(&views).Error
 	return views, err
@@ -732,7 +757,7 @@ func scanCardReads(q *gorm.DB) ([]CardReadView, error) {
 func scanEntries(q *gorm.DB) ([]EntryView, error) {
 	var views []EntryView
 	err := q.
-		Select("entries.id AS id, entries.card_uid_prefix AS card_uid_prefix, entries.created_at AS created_at, users.email AS email").
+		Select("entries.id AS id, entries.card_uid_prefix AS card_uid_prefix, entries.source AS source, entries.created_at AS created_at, users.email AS email").
 		Joins("LEFT JOIN users ON users.id = entries.user_id").
 		Scan(&views).Error
 	return views, err
