@@ -1242,8 +1242,10 @@ body.app-shell {
     border-radius: var(--pico-border-radius);
   }
 
-  /* Pairing progress and results need the full row. */
-  .user-pair-area:has(> :not(button)) {
+  /* Pairing progress and results need the full row, which leaves the toggle
+     alone on the next one. */
+  .user-pair-area:has(> :not(button)),
+  .user-pair-area:has(> :not(button)) + .user-actions-toggle {
     grid-column: 1 / -1;
   }
 
