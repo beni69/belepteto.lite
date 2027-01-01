@@ -19,7 +19,7 @@ func newTestServer(t *testing.T) *httptest.Server {
 	}
 	store := newTestStore(t)
 	svc := newTestServices(t, store)
-	srv := httptest.NewServer(newRouter(logger, tmpl, store, svc.access, svc.dbsync, "", nil, true))
+	srv := httptest.NewServer(newRouter(logger, tmpl, store, svc.access, svc.dbsync, "", nil, true, nil))
 	t.Cleanup(srv.Close)
 	return srv
 }

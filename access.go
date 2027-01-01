@@ -40,6 +40,7 @@ type AccessService struct {
 	broker  *Broker
 	topics  ControllerTopics
 	logger  *slog.Logger
+	metrics *Metrics
 	timeout time.Duration
 
 	mu      sync.Mutex
@@ -59,12 +60,13 @@ type pairingSession struct {
 	byAdmin bool
 }
 
-func NewAccessService(store *Store, broker *Broker, topics ControllerTopics, logger *slog.Logger) *AccessService {
+func NewAccessService(store *Store, broker *Broker, topics ControllerTopics, logger *slog.Logger, metrics *Metrics) *AccessService {
 	return &AccessService{
 		store:      store,
 		broker:     broker,
 		topics:     topics,
 		logger:     logger.With("component", "access"),
+		metrics:    metrics,
 		timeout:    10 * time.Second,
 		lastResult: make(map[uint]PairingStatus),
 	}
@@ -108,11 +110,13 @@ func (a *AccessService) OpenDoorForUser(userID uint) error {
 		return err
 	}
 	if !allowed {
+		a.metrics.AccessEvent(accessRemote, false)
 		return ErrDoorAccessDenied
 	}
 	if err := a.broker.PublishString(a.topics.DoorControl(), DoorOpen, QoSExactlyOnce); err != nil {
 		return err
 	}
+	a.metrics.AccessEvent(accessRemote, true)
 	if err := a.store.CreateEntry(&Entry{UserID: &userID, CreatedAt: now}); err != nil {
 		a.logger.Error("log remote door open", "user", userID, "err", err)
 	}
@@ -125,10 +129,10 @@ func (a *AccessService) OpenDoorForUser(userID uint) error {
 // acknowledged to the controller and lost.
 func (a *AccessService) Start() error {
 	a.reported = newEventRecorder(a.store, a.logger)
-	if err := a.broker.Subscribe(a.topics.CardRead(), a.onCardRead); err != nil {
+	if err := a.broker.Subscribe(a.topics.CardRead(), a.metrics.Counted(topicCardRead, a.onCardRead)); err != nil {
 		return err
 	}
-	return a.broker.Subscribe(a.topics.Entries(), a.onEntry)
+	return a.broker.Subscribe(a.topics.Entries(), a.metrics.Counted(topicEntries, a.onEntry))
 }
 
 // Close saves the reported events that are still queued and stops any running
@@ -252,14 +256,16 @@ func (a *AccessService) publishColorOff() {
 
 // onCardRead is the inline subscription handler for cardRead messages.
 func (a *AccessService) onCardRead(_ string, payload []byte) {
-	received := time.Now().UTC()
+	received := time.Now()
 
 	var msg CardReadMsg
 	if err := json.Unmarshal(payload, &msg); err != nil {
+		a.metrics.InvalidMessage(topicCardRead)
 		a.logger.Error("parse cardRead", "err", err)
 		return
 	}
 	if len(msg.Cards) == 0 {
+		a.metrics.InvalidMessage(topicCardRead)
 		a.logger.Warn("cardRead with no cards", "id", msg.ID)
 		return
 	}
@@ -294,7 +300,8 @@ func (a *AccessService) onCardRead(_ string, payload []byte) {
 }
 
 // handleAccessRead runs the open/deny decision and logs the read.
-func (a *AccessService) handleAccessRead(msg CardReadMsg, received time.Time) {
+func (a *AccessService) handleAccessRead(msg CardReadMsg, receivedAt time.Time) {
+	received := receivedAt.UTC()
 	anyMatch := false
 	var matchedUser *User
 	var matchedCardUID string
@@ -336,7 +343,11 @@ func (a *AccessService) handleAccessRead(msg CardReadMsg, received time.Time) {
 	if anyMatch {
 		if err := a.broker.PublishString(a.topics.DoorControl(), DoorControlWithID(DoorOpen, msg.ID), QoSExactlyOnce); err != nil {
 			a.logger.Error("publish open", "err", err)
+		} else {
+			// receivedAt and not received: UTC() drops the monotonic clock.
+			a.metrics.CardReadAnswered(time.Since(receivedAt))
 		}
+		a.metrics.AccessEvent(SourceServer, true)
 		// Record the entry (the door opening) for the matched user.
 		if matchedUser != nil {
 			if err := a.store.CreateEntry(&Entry{
@@ -353,7 +364,10 @@ func (a *AccessService) handleAccessRead(msg CardReadMsg, received time.Time) {
 
 	if err := a.broker.PublishString(a.topics.DoorControl(), DoorControlWithID(DoorDeny, msg.ID), QoSExactlyOnce); err != nil {
 		a.logger.Error("publish deny", "err", err)
+	} else {
+		a.metrics.CardReadAnswered(time.Since(receivedAt))
 	}
+	a.metrics.AccessEvent(SourceServer, false)
 	a.logger.Info("access denied", "readID", msg.ID)
 }
 
@@ -365,9 +379,11 @@ func (a *AccessService) onEntry(_ string, payload []byte) {
 
 	msg, err := ParseEntryMsg(payload)
 	if err != nil {
+		a.metrics.InvalidMessage(topicEntries)
 		a.logger.Error("invalid entries message", "err", err)
 		return
 	}
+	a.metrics.AccessEvent(msg.Type, msg.Accepted)
 	event := ReportedEvent{Type: msg.Type, Card: msg.Card, Accepted: msg.Accepted, At: received}
 	if PlausibleEventTime(msg.Timestamp, received) {
 		event.At = EventTime(msg.Timestamp, received)

@@ -226,21 +226,28 @@ func (s *server) RequireExternalAPIToken(next http.Handler) http.Handler {
 			http.Error(w, "external API is not configured", http.StatusServiceUnavailable)
 			return
 		}
-		const prefix = "Bearer "
-		header := r.Header.Get("Authorization")
-		if len(header) < len(prefix) || !strings.EqualFold(header[:len(prefix)], prefix) {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		provided := strings.TrimSpace(header[len(prefix):])
-		if len(provided) != len(s.externalAPIToken) || subtle.ConstantTimeCompare([]byte(provided), []byte(s.externalAPIToken)) != 1 {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		if !hasBearerToken(r, s.externalAPIToken) {
+			writeBearerUnauthorized(w)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// hasBearerToken reports whether the request carries exactly this bearer token.
+func hasBearerToken(r *http.Request, token string) bool {
+	const prefix = "Bearer "
+	header := r.Header.Get("Authorization")
+	if len(header) < len(prefix) || !strings.EqualFold(header[:len(prefix)], prefix) {
+		return false
+	}
+	provided := strings.TrimSpace(header[len(prefix):])
+	return len(provided) == len(token) && subtle.ConstantTimeCompare([]byte(provided), []byte(token)) == 1
+}
+
+func writeBearerUnauthorized(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", "Bearer")
+	http.Error(w, "unauthorized", http.StatusUnauthorized)
 }
 
 func (s *server) handleExternalAccessGrantSetPut(w http.ResponseWriter, r *http.Request) {

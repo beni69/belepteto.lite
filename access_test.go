@@ -11,12 +11,13 @@ import (
 // accessFixture wires a store + broker + access service and captures messages
 // published to the controller's doorControl and command topics.
 type accessFixture struct {
-	store  *Store
-	broker *Broker
-	access *AccessService
-	topics ControllerTopics
-	door   chan string
-	cmd    chan string
+	store   *Store
+	broker  *Broker
+	access  *AccessService
+	topics  ControllerTopics
+	metrics *Metrics
+	door    chan string
+	cmd     chan string
 }
 
 func newAccessFixture(t *testing.T) *accessFixture {
@@ -25,19 +26,24 @@ func newAccessFixture(t *testing.T) *accessFixture {
 	store := newTestStore(t)
 	broker := newTestBroker(t)
 	topics := NewControllerTopics("TEST")
-	access := NewAccessService(store, broker, topics, logger)
+	metrics := NewMetrics("TEST", logger)
+	if err := metrics.Start(broker, topics); err != nil {
+		t.Fatalf("metrics.Start: %v", err)
+	}
+	access := NewAccessService(store, broker, topics, logger, metrics)
 	if err := access.Start(); err != nil {
 		t.Fatalf("access.Start: %v", err)
 	}
 	t.Cleanup(access.Close)
 
 	f := &accessFixture{
-		store:  store,
-		broker: broker,
-		access: access,
-		topics: topics,
-		door:   make(chan string, 8),
-		cmd:    make(chan string, 8),
+		store:   store,
+		broker:  broker,
+		access:  access,
+		topics:  topics,
+		metrics: metrics,
+		door:    make(chan string, 8),
+		cmd:     make(chan string, 8),
 	}
 	if err := broker.Subscribe(topics.DoorControl(), func(_ string, p []byte) { f.door <- string(p) }); err != nil {
 		t.Fatalf("subscribe door: %v", err)

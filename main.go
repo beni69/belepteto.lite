@@ -26,6 +26,7 @@ type config struct {
 	controllerID           string
 	externalAPIAccessToken string
 	advancedMode           string
+	metricsToken           string
 	sso                    ssoConfig
 }
 
@@ -39,6 +40,7 @@ func loadConfig() config {
 		controllerID:           envOr("BELEPTETO_CONTROLLER_ID", "1619"),
 		externalAPIAccessToken: strings.TrimSpace(os.Getenv("EXTERNAL_API_ACCESS_TOKEN")),
 		advancedMode:           os.Getenv(advancedModeEnv),
+		metricsToken:           strings.TrimSpace(os.Getenv("BELEPTETO_METRICS_TOKEN")),
 		sso: ssoConfig{
 			issuerURL:       os.Getenv("ISSUER_URL"),
 			wellKnownURL:    os.Getenv("WELL_KNOWN_URL"),
@@ -168,7 +170,11 @@ func run(logger *slog.Logger) error {
 	// Subscribe before the broker accepts connections, and close only after it
 	// stopped (every return below closes it), so that no reported event is lost.
 	topics := NewControllerTopics(cfg.controllerID)
-	access := NewAccessService(store, broker, topics, logger)
+	metrics := NewMetrics(cfg.controllerID, logger)
+	if err := metrics.Start(broker, topics); err != nil {
+		return fmt.Errorf("start metrics: %w", err)
+	}
+	access := NewAccessService(store, broker, topics, logger, metrics)
 	if err := access.Start(); err != nil {
 		return fmt.Errorf("start access service: %w", err)
 	}
@@ -179,7 +185,7 @@ func run(logger *slog.Logger) error {
 	}
 	logger.Info("mqtt broker listening", "addr", cfg.mqttAddr, "controller", cfg.controllerID)
 
-	dbsync := NewDBSync(store, broker, topics, logger)
+	dbsync := NewDBSync(store, broker, topics, logger, metrics)
 	if err := dbsync.Start(); err != nil {
 		_ = broker.Close()
 		return fmt.Errorf("start controller localDB sync: %w", err)
@@ -190,7 +196,7 @@ func run(logger *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              cfg.httpAddr,
-		Handler:           newRouter(logger, tmpl, store, access, dbsync, cfg.externalAPIAccessToken, sso, advanced),
+		Handler:           newRouter(logger, tmpl, store, access, dbsync, cfg.externalAPIAccessToken, sso, advanced, metrics.Handler(cfg.metricsToken)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

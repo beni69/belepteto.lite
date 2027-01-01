@@ -23,7 +23,8 @@ type server struct {
 	build            buildView
 }
 
-func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *AccessService, dbsync *DBSync, externalAPIToken string, sso *oidcAuthenticator, advanced bool) http.Handler {
+// newRouter builds the HTTP handler. metrics may be nil to not serve metrics.
+func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *AccessService, dbsync *DBSync, externalAPIToken string, sso *oidcAuthenticator, advanced bool, metrics http.Handler) http.Handler {
 	s := &server{
 		logger:           logger,
 		tmpl:             tmpl,
@@ -45,6 +46,9 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 
 	r.Get("/healthz", handleHealthz)
 	r.Get("/manifest.webmanifest", handleManifest)
+	if metrics != nil {
+		r.Method(http.MethodGet, metricsPath, metrics)
+	}
 
 	// Machine-to-machine API. Every endpoint in this group requires the
 	// configured external bearer token. It only manages time-limited access, so
@@ -210,7 +214,12 @@ func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 
 			next.ServeHTTP(ww, r)
 
-			logger.Info("http request",
+			// Successful scrapes come every few seconds and would fill the log.
+			level := slog.LevelInfo
+			if r.URL.Path == metricsPath && ww.Status() == http.StatusOK {
+				level = slog.LevelDebug
+			}
+			logger.Log(r.Context(), level, "http request",
 				"method", r.Method,
 				"path", r.URL.Path,
 				"status", ww.Status(),
