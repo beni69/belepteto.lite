@@ -185,6 +185,9 @@ func run(logger *slog.Logger) error {
 		return fmt.Errorf("start controller localDB sync: %w", err)
 	}
 
+	healthcheck := NewHealthcheck(broker, logger)
+	healthcheck.Start()
+
 	srv := &http.Server{
 		Addr:              cfg.httpAddr,
 		Handler:           newRouter(logger, tmpl, store, access, dbsync, cfg.externalAPIAccessToken, sso, advanced),
@@ -206,6 +209,7 @@ func run(logger *slog.Logger) error {
 
 	select {
 	case err := <-serverErr:
+		healthcheck.Close()
 		dbsync.Close()
 		_ = broker.Close()
 		return err
@@ -216,6 +220,7 @@ func run(logger *slog.Logger) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
+	healthcheck.Close()
 	dbsync.Close()
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {

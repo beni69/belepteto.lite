@@ -130,6 +130,10 @@ protocol:
   `delete <uid>` to keep the controller's offline card list in sync.
 - **Subscribes** to `controller/{id}/dbPush` — the controller's segmented
   localDB dump, sent in reply to `get`.
+- **Publishes** to `backend/healthcheck` (a fixed topic, not under
+  `controller/{id}`) — `true` at startup, every 10 seconds, and about a second
+  after a client subscribes to it, and `false` on a graceful shutdown. A
+  controller that gets no message for a while treats the server as offline.
 
 Point the controller's MQTT client at `BELEPTETO_MQTT_ADDR`. The broker
 currently accepts all connections (plaintext). Mutual TLS with client

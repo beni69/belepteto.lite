@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"time"
 
 	mqtt "github.com/mochi-mqtt/server/v2"
 	"github.com/mochi-mqtt/server/v2/hooks/auth"
@@ -20,6 +21,9 @@ type Broker struct {
 	server *mqtt.Server
 	addr   string
 	subID  int
+
+	// expiringClient publishes messages that have an expiry, see PublishExpiring.
+	expiringClient *mqtt.Client
 
 	subscribeMu       sync.RWMutex
 	subscribeHandlers []SubscribeHandler
@@ -40,11 +44,13 @@ func NewBroker(logger *slog.Logger, addr string) (*Broker, error) {
 	})
 
 	// Allow-all auth for now. Replaced by cert-based auth + ACL hooks later.
-	if err := server.AddHook(new(auth.AllowHook), nil); err != nil {
+	if err := server.AddHook(new(authHook), nil); err != nil {
 		return nil, fmt.Errorf("add auth hook: %w", err)
 	}
 
 	b := &Broker{server: server, addr: addr}
+	b.expiringClient = server.NewClient(nil, "local", "inline-expiring", true)
+	b.expiringClient.Properties.ProtocolVersion = 5
 	if err := server.AddHook(&subscribeHook{broker: b}, nil); err != nil {
 		return nil, fmt.Errorf("add subscribe hook: %w", err)
 	}
@@ -70,9 +76,52 @@ func (b *Broker) Close() error {
 	return b.server.Close()
 }
 
+// WaitDelivered waits until connected clients have acknowledged every message
+// sent to them, and reports whether they did so in time. Publishing only queues
+// a message, and Close drops what is still queued.
+func (b *Broker) WaitDelivered(timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		// Sleep first: QoS 0 messages are not acknowledged, but this gives them
+		// time to go out.
+		time.Sleep(50 * time.Millisecond)
+		if b.delivered() {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+	}
+}
+
+func (b *Broker) delivered() bool {
+	for _, cl := range b.server.Clients.GetAll() {
+		if !cl.Net.Inline && !cl.Closed() && cl.State.Inflight.Len() > 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // Publish sends a message to a topic via the inline client.
 func (b *Broker) Publish(topic string, payload []byte, qos byte) error {
 	return b.server.Publish(topic, payload, false, qos)
+}
+
+// PublishExpiring is Publish for messages that are worthless after a while.
+// Messages with QoS above 0 are queued for disconnected clients that have a
+// persistent session, and the expiry removes them from that queue.
+//
+// Mochi only expires messages published by an MQTT 5 client, and its own inline
+// client is MQTT 3.1.1, so these go through a separate inline client.
+func (b *Broker) PublishExpiring(topic string, payload []byte, qos byte, expiry time.Duration) error {
+	return b.server.InjectPacket(b.expiringClient, packets.Packet{
+		FixedHeader: packets.FixedHeader{Type: packets.Publish, Qos: qos},
+		TopicName:   topic,
+		Payload:     payload,
+		PacketID:    uint16(qos), // only needed to pass validation, as in Server.Publish
+		Properties:  packets.Properties{MessageExpiryInterval: uint32(expiry / time.Second)},
+	})
 }
 
 // PublishString is a convenience for the plaintext commands the controller
@@ -106,6 +155,20 @@ func (b *Broker) notifySubscribed(clientID, filter string) {
 	for _, h := range handlers {
 		h(clientID, filter)
 	}
+}
+
+// authHook allows everything, except that it keeps healthchecks from being queued
+// for disconnected clients with a persistent session. They are outdated by the
+// time the client is back, and would crowd out important messages in the queue,
+// such as card revocations. The expiry alone does not prevent that: Mochi ignores
+// it for an MQTT 5 client whose Receive Maximum is used up, and expired messages
+// never free it again.
+type authHook struct {
+	auth.AllowHook
+}
+
+func (h *authHook) OnACLCheck(cl *mqtt.Client, topic string, write bool) bool {
+	return write || topic != BackendHealthcheck || !cl.Closed()
 }
 
 // subscribeHook forwards successful network-client subscriptions to the
