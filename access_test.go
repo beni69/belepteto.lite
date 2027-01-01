@@ -406,6 +406,26 @@ func TestPairingBusyRejectsSecondUser(t *testing.T) {
 	}
 }
 
+func TestPairingStartedTwiceKeepsWaiting(t *testing.T) {
+	f := newAccessFixture(t)
+	u := seedUser(t, f.store, "u@example.com", "pw", false)
+
+	f.access.StartPairing(u.ID)
+	waitFor(t, f.cmd) // consume alternativeColorOn
+
+	// Neither the user nor an administrator pairing for them is another user.
+	f.access.StartPairing(u.ID)
+	f.access.StartAdminPairing(u.ID)
+	if st := f.access.PairingStatusFor(u.ID); st.State != PairingWaiting {
+		t.Fatalf("state after starting again = %q, want waiting", st.State)
+	}
+
+	f.sendCardRead(t, `{"cards":[{"cardID":"aa:bb:cc:dd:ee:ff:00:00"}],"id":56,"timestamp":0}`)
+	waitForCondition(t, func() bool {
+		return f.access.PairingStatusFor(u.ID).State == PairingPaired
+	})
+}
+
 func TestPairingDuplicateCard(t *testing.T) {
 	f := newAccessFixture(t)
 	u := seedUser(t, f.store, "u@example.com", "pw", false)
