@@ -338,6 +338,11 @@ func TestAdminCanGrantAndRevokeAdminPrivileges(t *testing.T) {
 	if !strings.Contains(string(body), "Grant admin privileges") {
 		t.Errorf("demoted user row should offer granting admin privileges: %s", body)
 	}
+	// The toggle must point at the actions it collapses on narrow screens.
+	menuID := fmt.Sprintf("user-more-actions-%d", target.ID)
+	if !strings.Contains(string(body), `aria-expanded="false" aria-controls="`+menuID+`"`) || !strings.Contains(string(body), `id="`+menuID+`"`) {
+		t.Errorf("user row should have a toggle for %s: %s", menuID, body)
+	}
 
 	resp, err = targetClient.Get(srv.URL + "/admin")
 	if err != nil {
