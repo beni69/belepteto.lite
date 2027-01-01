@@ -23,6 +23,14 @@ type adminUserView struct {
 	Cards           []adminCardView
 	CardUsage       CardUsage
 	CardPermissions cardPermissionsForm
+	PairStatus      adminPairStatusView
+}
+
+// adminPairStatusView is the data of the admin-pair-status fragment.
+type adminPairStatusView struct {
+	UserID  uint
+	State   string
+	Message string
 }
 
 type adminCardView struct {
@@ -349,14 +357,25 @@ func (s *server) setAdminUserCardActive(w http.ResponseWriter, r *http.Request, 
 
 func (s *server) renderAdminPairStatus(w http.ResponseWriter, userID uint) {
 	st := s.access.PairingStatusFor(userID)
-	if err := s.tmpl.Fragment(w, "admin-pair-status", map[string]any{
-		"UserID":  userID,
-		"State":   string(st.State),
-		"Message": st.Message,
+	if err := s.tmpl.Fragment(w, "admin-pair-status", adminPairStatusView{
+		UserID:  userID,
+		State:   string(st.State),
+		Message: st.Message,
 	}); err != nil {
 		s.logger.Error("render admin pair-status", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 	}
+}
+
+// rowPairStatus is the pairing status to show in a newly rendered user row. A
+// pairing in progress stays visible when its row is replaced. Results of earlier
+// attempts are kept indefinitely, so they are not shown again.
+func (s *server) rowPairStatus(userID uint) adminPairStatusView {
+	view := adminPairStatusView{UserID: userID, State: string(PairingIdle)}
+	if st := s.access.PairingStatusFor(userID); st.State == PairingWaiting {
+		view.State, view.Message = string(st.State), st.Message
+	}
+	return view
 }
 
 func (s *server) setUserActive(w http.ResponseWriter, r *http.Request, active bool) {
@@ -410,6 +429,7 @@ func (s *server) renderAdminUserRow(w http.ResponseWriter, r *http.Request, user
 		view.CanDeactivate = me.ID != userID
 	}
 	view.Advanced = s.advanced
+	view.PairStatus = s.rowPairStatus(userID)
 	if err := s.tmpl.Fragment(w, "user-row", view); err != nil {
 		s.logger.Error("render user-row", "user", userID, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -441,6 +461,7 @@ func (s *server) renderUserList(w http.ResponseWriter, r *http.Request, errMsg s
 		view.CanChangeAdmin = user.ID != currentUserID
 		view.CanDeactivate = user.ID != currentUserID
 		view.Advanced = s.advanced
+		view.PairStatus = s.rowPairStatus(user.ID)
 		views = append(views, view)
 	}
 	data := map[string]any{"Users": views}
