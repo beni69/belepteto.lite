@@ -48,63 +48,68 @@
           <svg class="icon" aria-hidden="true"><use href="#icon-card-plus"></use></svg><span>Pair card</span>
         </button>
       </div>
-      {{/* Shown only on narrow screens, where the actions below start collapsed. */}}
-      <button type="button" class="secondary outline button-with-icon button-compact user-actions-toggle"
-              aria-expanded="false" aria-controls="user-more-actions-{{.ID}}">
-        <span>More actions</span><svg class="icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
-      </button>
-      <div id="user-more-actions-{{.ID}}" class="user-more-actions">
-        {{if .CanChangeAdmin}}
-          {{if .Admin}}
-            <button type="button" class="secondary outline button-danger button-with-icon button-compact"
-                    hx-post="/htmx/admin/users/{{.ID}}/admin" hx-vals='{"admin":false}'
-                    hx-target="#user-{{.ID}}" hx-swap="outerHTML"
-                    hx-confirm="Revoke admin privileges from {{.Email}}?">
-              <svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span>Revoke admin privileges</span>
-            </button>
-          {{else}}
+      {{/* Without advanced mode, there is nothing to change on your own account. */}}
+      {{if or .CanChangeAdmin .CanDeactivate .Advanced}}
+        {{/* Shown only on narrow screens, where the actions below start collapsed. */}}
+        <button type="button" class="secondary outline button-with-icon button-compact user-actions-toggle"
+                aria-expanded="false" aria-controls="user-more-actions-{{.ID}}">
+          <span>More actions</span><svg class="icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
+        </button>
+        <div id="user-more-actions-{{.ID}}" class="user-more-actions">
+          {{if .CanChangeAdmin}}
+            {{if .Admin}}
+              <button type="button" class="secondary outline button-danger button-with-icon button-compact"
+                      hx-post="/htmx/admin/users/{{.ID}}/admin" hx-vals='{"admin":false}'
+                      hx-target="#user-{{.ID}}" hx-swap="outerHTML"
+                      hx-confirm="Revoke admin privileges from {{.Email}}?">
+                <svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span>Revoke admin privileges</span>
+              </button>
+            {{else}}
+              <button type="button" class="secondary outline button-with-icon button-compact"
+                      hx-post="/htmx/admin/users/{{.ID}}/admin" hx-vals='{"admin":true}'
+                      hx-target="#user-{{.ID}}" hx-swap="outerHTML"
+                      hx-confirm="Grant admin privileges to {{.Email}}?">
+                <svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span>Grant admin privileges</span>
+              </button>
+            {{end}}
+          {{end}}
+          {{if and .Advanced .PermanentAccess}}
             <button type="button" class="secondary outline button-with-icon button-compact"
-                    hx-post="/htmx/admin/users/{{.ID}}/admin" hx-vals='{"admin":true}'
-                    hx-target="#user-{{.ID}}" hx-swap="outerHTML"
-                    hx-confirm="Grant admin privileges to {{.Email}}?">
-              <svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span>Grant admin privileges</span>
+                    hx-post="/htmx/admin/users/{{.ID}}/scheduled-access"
+                    hx-target="#user-{{.ID}}"
+                    hx-swap="outerHTML"
+                    hx-confirm="{{.Email}} will only be able to enter during saved time windows. Continue?">
+              <svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg><span>Use scheduled times</span>
+            </button>
+          {{else if .Advanced}}
+            <button type="button" class="secondary outline button-with-icon button-compact"
+                    hx-post="/htmx/admin/users/{{.ID}}/permanent-access"
+                    hx-target="#user-{{.ID}}"
+                    hx-swap="outerHTML"
+                    hx-confirm="{{.Email}} will be allowed to enter at any time. Continue?">
+              <svg class="icon" aria-hidden="true"><use href="#icon-door"></use></svg><span>Allow anytime</span>
             </button>
           {{end}}
-        {{end}}
-        {{if and .Advanced .PermanentAccess}}
-          <button type="button" class="secondary outline button-with-icon button-compact"
-                  hx-post="/htmx/admin/users/{{.ID}}/scheduled-access"
-                  hx-target="#user-{{.ID}}"
-                  hx-swap="outerHTML"
-                  hx-confirm="{{.Email}} will only be able to enter during saved time windows. Continue?">
-            <svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg><span>Use scheduled times</span>
-          </button>
-        {{else if .Advanced}}
-          <button type="button" class="secondary outline button-with-icon button-compact"
-                  hx-post="/htmx/admin/users/{{.ID}}/permanent-access"
-                  hx-target="#user-{{.ID}}"
-                  hx-swap="outerHTML"
-                  hx-confirm="{{.Email}} will be allowed to enter at any time. Continue?">
-            <svg class="icon" aria-hidden="true"><use href="#icon-door"></use></svg><span>Allow anytime</span>
-          </button>
-        {{end}}
-        {{if .Active}}
-          <button type="button" class="secondary outline button-danger button-with-icon button-compact"
-                  hx-post="/htmx/admin/users/{{.ID}}/deactivate"
-                  hx-target="#user-{{.ID}}"
-                  hx-swap="outerHTML"
-                  hx-confirm="Deactivate {{.Email}}? This logs them out immediately.">
-            <svg class="icon" aria-hidden="true"><use href="#icon-user-minus"></use></svg><span>Deactivate</span>
-          </button>
-        {{else}}
-          <button type="button" class="outline button-with-icon button-compact"
-                  hx-post="/htmx/admin/users/{{.ID}}/activate"
-                  hx-target="#user-{{.ID}}"
-                  hx-swap="outerHTML">
-            <svg class="icon" aria-hidden="true"><use href="#icon-user-plus"></use></svg><span>Activate</span>
-          </button>
-        {{end}}
-      </div>
+          {{if .CanDeactivate}}
+            {{if .Active}}
+              <button type="button" class="secondary outline button-danger button-with-icon button-compact"
+                      hx-post="/htmx/admin/users/{{.ID}}/deactivate"
+                      hx-target="#user-{{.ID}}"
+                      hx-swap="outerHTML"
+                      hx-confirm="Deactivate {{.Email}}? This logs them out immediately.">
+                <svg class="icon" aria-hidden="true"><use href="#icon-user-minus"></use></svg><span>Deactivate</span>
+              </button>
+            {{else}}
+              <button type="button" class="outline button-with-icon button-compact"
+                      hx-post="/htmx/admin/users/{{.ID}}/activate"
+                      hx-target="#user-{{.ID}}"
+                      hx-swap="outerHTML">
+                <svg class="icon" aria-hidden="true"><use href="#icon-user-plus"></use></svg><span>Activate</span>
+              </button>
+            {{end}}
+          {{end}}
+        </div>
+      {{end}}
     </div>
 
     {{template "admin-user-cards" .}}

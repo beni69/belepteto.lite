@@ -1254,7 +1254,8 @@ body.app-shell {
   }
 
   /* Pairing progress and results need the full row, which leaves the toggle
-     alone on the next one. */
+     alone on the next one. Without a toggle, the pair button is alone. */
+  .user-pair-area:only-child,
   .user-pair-area:has(> :not(button)),
   .user-pair-area:has(> :not(button)) + .user-actions-toggle {
     grid-column: 1 / -1;

@@ -16,6 +16,7 @@ type adminUserView struct {
 	Active          bool
 	PermanentAccess bool
 	CanChangeAdmin  bool
+	CanDeactivate   bool
 	Advanced        bool // show the access policy badge and controls
 	CardsExpanded   bool
 	CardsError      string
@@ -406,6 +407,7 @@ func (s *server) renderAdminUserRow(w http.ResponseWriter, r *http.Request, user
 	}
 	if me := userFromContext(r.Context()); me != nil {
 		view.CanChangeAdmin = me.ID != userID
+		view.CanDeactivate = me.ID != userID
 	}
 	view.Advanced = s.advanced
 	if err := s.tmpl.Fragment(w, "user-row", view); err != nil {
@@ -437,6 +439,7 @@ func (s *server) renderUserList(w http.ResponseWriter, r *http.Request, errMsg s
 	for _, user := range users {
 		view := adminUserViewFor(user, policy)
 		view.CanChangeAdmin = user.ID != currentUserID
+		view.CanDeactivate = user.ID != currentUserID
 		view.Advanced = s.advanced
 		views = append(views, view)
 	}

@@ -291,6 +291,12 @@ func TestAdminCanGrantAndRevokeAdminPrivileges(t *testing.T) {
 	if strings.Contains(string(body), fmt.Sprintf(`hx-post="/htmx/admin/users/%d/admin"`, me.ID)) {
 		t.Error("admin user list should not show a role control for the current admin")
 	}
+	if !strings.Contains(string(body), fmt.Sprintf(`hx-post="/htmx/admin/users/%d/deactivate"`, target.ID)) {
+		t.Error("admin user list should offer deactivating the other user")
+	}
+	if strings.Contains(string(body), fmt.Sprintf(`hx-post="/htmx/admin/users/%d/deactivate"`, me.ID)) {
+		t.Error("admin user list should not offer deactivating the current admin")
+	}
 
 	resp, err = targetClient.Get(srv.URL + "/admin")
 	if err != nil {
