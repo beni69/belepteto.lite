@@ -124,7 +124,7 @@ func TestScheduledAccessGrantUsesHalfOpenWindowAndRevocation(t *testing.T) {
 	}
 	from := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
 	until := from.Add(time.Hour)
-	if err := store.CreateManualAccessGrant(user.ID, from, until); err != nil {
+	if _, err := store.CreateManualAccessGrant(user.ID, from, until); err != nil {
 		t.Fatalf("create grant: %v", err)
 	}
 

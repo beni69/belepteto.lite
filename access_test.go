@@ -263,7 +263,7 @@ func TestScheduledUserNeedsCurrentAccessGrant(t *testing.T) {
 		t.Fatalf("make second user time-limited: %v", err)
 	}
 	now := time.Now().UTC()
-	if err := f.store.CreateManualAccessGrant(allowed.ID, now.Add(-time.Minute), now.Add(time.Minute)); err != nil {
+	if _, err := f.store.CreateManualAccessGrant(allowed.ID, now.Add(-time.Minute), now.Add(time.Minute)); err != nil {
 		t.Fatalf("create active window: %v", err)
 	}
 
@@ -283,7 +283,7 @@ func TestTemporaryWindowDoesNotRemovePermanentAccess(t *testing.T) {
 	user := seedUser(t, f.store, "permanent@example.com", "pw", false)
 	seedCard(t, f.store, user.ID, "aa:bb:cc:12", "")
 	now := time.Now().UTC()
-	if err := f.store.CreateManualAccessGrant(user.ID, now.Add(-2*time.Hour), now.Add(-time.Hour)); err != nil {
+	if _, err := f.store.CreateManualAccessGrant(user.ID, now.Add(-2*time.Hour), now.Add(-time.Hour)); err != nil {
 		t.Fatalf("create expired window: %v", err)
 	}
 
@@ -376,10 +376,10 @@ func TestRemoteOpenChecksCurrentAccessAndActiveUser(t *testing.T) {
 	}
 
 	now := time.Now().UTC()
-	if err := f.store.CreateManualAccessGrant(allowed.ID, now.Add(-time.Minute), now.Add(time.Minute)); err != nil {
+	if _, err := f.store.CreateManualAccessGrant(allowed.ID, now.Add(-time.Minute), now.Add(time.Minute)); err != nil {
 		t.Fatalf("create current grant: %v", err)
 	}
-	if err := f.store.CreateManualAccessGrant(denied.ID, now.Add(-2*time.Hour), now.Add(-time.Hour)); err != nil {
+	if _, err := f.store.CreateManualAccessGrant(denied.ID, now.Add(-2*time.Hour), now.Add(-time.Hour)); err != nil {
 		t.Fatalf("create expired grant: %v", err)
 	}
 

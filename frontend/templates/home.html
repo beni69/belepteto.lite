@@ -70,15 +70,40 @@
       <span class="subsection-icon"><svg class="icon" aria-hidden="true"><use href="#icon-logout"></use></svg></span>
       <h3>Other sessions</h3>
     </div>
-    <p>Sign out every other browser and device. You stay signed in here. Changing your password does this too.</p>
+    <p>Sign out every other browser and device, and revoke your API tokens. You stay signed in here. Changing your password does this too.</p>
     <button type="button" class="secondary outline button-with-icon"
             hx-post="/htmx/account/sessions/revoke-others"
             hx-target="#sessions-result"
             hx-swap="innerHTML"
-            hx-confirm="Sign out all your other sessions?">
+            hx-confirm="Sign out all your other sessions and revoke your API tokens?">
       <svg class="icon" aria-hidden="true"><use href="#icon-logout"></use></svg><span>Sign out other sessions</span>
     </button>
     <div id="sessions-result" aria-live="polite"></div>
+
+    <div class="subsection-heading">
+      <span class="subsection-icon"><svg class="icon" aria-hidden="true"><use href="#icon-user"></use></svg></span>
+      <h3>API tokens</h3>
+    </div>
+    <p>A token lets another app do everything you can do here, including opening the door. Create one only for apps you trust.</p>
+    <form class="form-stack" hx-post="/htmx/account/tokens" hx-target="#api-token-list" hx-swap="outerHTML">
+      <div class="form-grid form-grid-two">
+        <label>
+          Name
+          <input type="text" name="name" maxlength="100" autocomplete="off" placeholder="What will use it?" required>
+        </label>
+        <label>
+          Expires after
+          <select name="expires_in_days">
+            <option value="7">7 days</option>
+            <option value="30" selected>30 days</option>
+            <option value="90">90 days</option>
+            <option value="365">365 days</option>
+          </select>
+        </label>
+      </div>
+      <button type="submit" class="secondary outline button-with-icon"><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span>Create token</span></button>
+    </form>
+    <div id="api-token-list" hx-get="/htmx/account/tokens" hx-trigger="load" hx-swap="outerHTML"></div>
   </article>
 </div>
 {{end}}

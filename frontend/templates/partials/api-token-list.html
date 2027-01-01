@@ -1,0 +1,31 @@
+{{define "api-token-list"}}
+<div id="api-token-list" hx-get="/htmx/account/tokens" hx-trigger="api-tokens-changed from:body" hx-swap="outerHTML" aria-live="polite">
+  {{if .Error}}<p class="notice-error" role="alert">{{.Error}}</p>{{end}}
+  {{if .Secret}}
+    <p class="status-message status-success" role="status"><svg class="icon" aria-hidden="true"><use href="#icon-check-circle"></use></svg>Token created. Copy it now; it will not be shown again.</p>
+    <input type="text" class="api-token-secret" value="{{.Secret}}" aria-label="New API token" autocomplete="off" spellcheck="false" readonly onfocus="this.select()">
+  {{end}}
+  {{if .Tokens}}
+    <ul class="card-row-list">
+      {{range .Tokens}}
+        <li class="card-row api-token-row">
+          <div class="card-identity-copy">
+            <strong>{{.Name}}</strong>
+            <small>Expires <time datetime="{{.ExpiresAt.UTC.Format "2006-01-02T15:04:05Z07:00"}}">{{.ExpiresAt.UTC.Format "2006-01-02 15:04:05"}}</time> ·
+              {{if .LastUsedAt}}last used <time datetime="{{.LastUsedAt.UTC.Format "2006-01-02T15:04:05Z07:00"}}">{{.LastUsedAt.UTC.Format "2006-01-02 15:04:05"}}</time>{{else}}never used{{end}}</small>
+          </div>
+          <div class="card-actions">
+            <button type="button" class="secondary outline button-danger button-with-icon button-compact"
+                    hx-delete="/htmx/account/tokens/{{.ID}}" hx-target="#api-token-list" hx-swap="outerHTML"
+                    hx-confirm="Revoke this token? Apps that use it will be signed out.">
+              <svg class="icon" aria-hidden="true"><use href="#icon-trash"></use></svg><span>Revoke</span>
+            </button>
+          </div>
+        </li>
+      {{end}}
+    </ul>
+  {{else if not .Error}}
+    <p class="empty-state"><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg>No API tokens.</p>
+  {{end}}
+</div>
+{{end}}

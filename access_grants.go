@@ -79,8 +79,14 @@ type ExternalAccessGrantSetState struct {
 	RecurringSchedules []ExternalRecurringAccessScheduleState `json:"recurring_schedules,omitempty"`
 }
 
+// AccessGrantView describes an entry window for the web UI and the API. State is
+// the machine-readable form of Status.
 type AccessGrantView struct {
 	ID           uint
+	UserID       uint
+	ValidFrom    time.Time
+	ValidUntil   time.Time
+	State        accessState
 	Email        string
 	FromDisplay  string
 	UntilDisplay string
@@ -88,6 +94,17 @@ type AccessGrantView struct {
 	SourceLabel  string
 	External     bool
 }
+
+// accessState tells whether an entry window or recurring schedule applies now.
+type accessState string
+
+const (
+	accessUpcoming     accessState = "upcoming"
+	accessActive       accessState = "active"
+	accessWaiting      accessState = "waiting" // a schedule between two windows
+	accessEnded        accessState = "ended"
+	accessUserInactive accessState = "user_inactive"
+)
 
 func normalizeEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
@@ -97,13 +114,15 @@ func validAccessWindow(from, until time.Time) bool {
 	return !from.IsZero() && !until.IsZero() && until.After(from)
 }
 
-// CreateManualAccessGrant adds a single time window from the admin interface.
-func (s *Store) CreateManualAccessGrant(userID uint, from, until time.Time) error {
+// CreateManualAccessGrant adds a single time window on behalf of an
+// administrator and returns its ID.
+func (s *Store) CreateManualAccessGrant(userID uint, from, until time.Time) (uint, error) {
 	if !validAccessWindow(from, until) {
-		return ErrInvalidWindow
+		return 0, ErrInvalidWindow
 	}
 
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	var grant AccessGrant
+	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var user User
 		if err := tx.First(&user, userID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -115,12 +134,14 @@ func (s *Store) CreateManualAccessGrant(userID uint, from, until time.Time) erro
 			return ErrInactiveUser
 		}
 
-		return tx.Create(&AccessGrant{
+		grant = AccessGrant{
 			UserID:     user.ID,
 			ValidFrom:  from.UTC(),
 			ValidUntil: until.UTC(),
-		}).Error
+		}
+		return tx.Create(&grant).Error
 	})
+	return grant.ID, err
 }
 
 func (s *Store) SetUserPermanentAccess(userID uint, permanent bool) error {
@@ -162,8 +183,25 @@ func (s *Store) RevokeAccessGrant(id uint, at time.Time) error {
 }
 
 func (s *Store) ListVisibleAccessGrants(now time.Time) ([]AccessGrantView, error) {
+	return s.accessGrantViews(now, "access_grants.valid_until > ?", now.UTC())
+}
+
+// AccessGrantByID returns an entry window that has not been revoked.
+func (s *Store) AccessGrantByID(id uint, now time.Time) (AccessGrantView, error) {
+	views, err := s.accessGrantViews(now, "access_grants.id = ?", id)
+	if err == nil && len(views) == 0 {
+		err = ErrNotFound
+	}
+	if err != nil {
+		return AccessGrantView{}, err
+	}
+	return views[0], nil
+}
+
+func (s *Store) accessGrantViews(now time.Time, condition string, arg any) ([]AccessGrantView, error) {
 	type row struct {
 		ID             uint
+		UserID         uint
 		Email          string
 		Active         bool
 		ValidFrom      time.Time
@@ -174,10 +212,11 @@ func (s *Store) ListVisibleAccessGrants(now time.Time) ([]AccessGrantView, error
 	var rows []row
 	now = now.UTC()
 	err := s.db.Table("access_grants").
-		Select("access_grants.id, users.email, users.active, access_grants.valid_from, access_grants.valid_until, access_grants.external_source").
+		Select("access_grants.id, access_grants.user_id, users.email, users.active, access_grants.valid_from, access_grants.valid_until, access_grants.external_source").
 		Joins("JOIN users ON users.id = access_grants.user_id").
-		Where("access_grants.revoked_at IS NULL AND access_grants.valid_until > ?", now).
-		Order("access_grants.valid_from ASC, users.email ASC").
+		Where("access_grants.revoked_at IS NULL").
+		Where(condition, arg).
+		Order("access_grants.valid_from ASC, users.email ASC, access_grants.id ASC").
 		Scan(&rows).Error
 	if err != nil {
 		return nil, err
@@ -185,11 +224,14 @@ func (s *Store) ListVisibleAccessGrants(now time.Time) ([]AccessGrantView, error
 
 	views := make([]AccessGrantView, 0, len(rows))
 	for _, item := range rows {
-		status := "Starts later"
-		if !item.Active {
-			status = "Person inactive"
-		} else if !now.Before(item.ValidFrom) {
-			status = "Window active"
+		state, status := accessUpcoming, "Starts later"
+		switch {
+		case !item.Active:
+			state, status = accessUserInactive, "Person inactive"
+		case !now.Before(item.ValidUntil):
+			state, status = accessEnded, "Ended"
+		case !now.Before(item.ValidFrom):
+			state, status = accessActive, "Window active"
 		}
 
 		sourceLabel := "Added here"
@@ -199,6 +241,10 @@ func (s *Store) ListVisibleAccessGrants(now time.Time) ([]AccessGrantView, error
 		}
 		views = append(views, AccessGrantView{
 			ID:           item.ID,
+			UserID:       item.UserID,
+			ValidFrom:    item.ValidFrom,
+			ValidUntil:   item.ValidUntil,
+			State:        state,
 			Email:        item.Email,
 			FromDisplay:  item.ValidFrom.In(time.Local).Format("2006-01-02 15:04"),
 			UntilDisplay: item.ValidUntil.In(time.Local).Format("2006-01-02 15:04"),

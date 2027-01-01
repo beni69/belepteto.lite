@@ -35,7 +35,7 @@ func (s *server) setAdminUserPermanentAccess(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "bad user id", http.StatusBadRequest)
 		return
 	}
-	if err := s.store.SetUserPermanentAccess(uint(id), permanent); err != nil {
+	if err := s.changePermanentAccess(uint(id), permanent); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			http.Error(w, "user not found", http.StatusNotFound)
 			return
@@ -43,12 +43,6 @@ func (s *server) setAdminUserPermanentAccess(w http.ResponseWriter, r *http.Requ
 		s.logger.Error("set user permanent access", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
-	}
-	// Time-limited users are not kept in the controller's offline list. Adding
-	// cards back after re-enabling permanent access waits for the next
-	// reconcile.
-	if !permanent {
-		s.dbsync.RevokeUserCards(uint(id))
 	}
 
 	w.Header().Set("HX-Trigger", "user-updated")
@@ -77,7 +71,7 @@ func (s *server) handleAdminAccessGrantCreate(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	if err := s.store.CreateManualAccessGrant(uint(userID), from, until); err != nil {
+	if _, err := s.store.CreateManualAccessGrant(uint(userID), from, until); err != nil {
 		switch {
 		case errors.Is(err, ErrNotFound):
 			s.renderAccessGrantList(w, "That person could not be found.")
@@ -147,7 +141,7 @@ func (s *server) handleAdminRecurringScheduleCreate(w http.ResponseWriter, r *ht
 		s.renderRecurringScheduleList(w, "Check the weekdays, times, date range, and IANA time zone.")
 		return
 	}
-	if err := s.store.CreateManualRecurringAccessSchedule(uint(userID), schedule); err != nil {
+	if _, err := s.store.CreateManualRecurringAccessSchedule(uint(userID), schedule); err != nil {
 		switch {
 		case errors.Is(err, ErrNotFound):
 			s.renderRecurringScheduleList(w, "That person could not be found.")

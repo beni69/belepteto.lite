@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -23,7 +22,7 @@ func (s *server) handleCardDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	card, err := s.store.DeleteOwnedUserCard(u.ID, uint(id))
+	err = s.removeCard(u.ID, uint(id), false)
 	if errors.Is(err, ErrNotFound) {
 		// Either it never existed or it belongs to someone else. Treat both as
 		// not-found so we don't leak whether another user's card exists.
@@ -39,7 +38,6 @@ func (s *server) handleCardDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	s.dbsync.RevokeCard(card)
 
 	s.renderCardList(w, u.ID, "")
 }
@@ -59,8 +57,7 @@ func (s *server) setOwnCardActive(w http.ResponseWriter, r *http.Request, active
 		http.Error(w, "bad card id", http.StatusBadRequest)
 		return
 	}
-	card, err := s.store.SetUserCardActive(u.ID, uint(id), active)
-	if err != nil {
+	if err := s.changeCardActive(u.ID, uint(id), active, false); err != nil {
 		switch {
 		case errors.Is(err, ErrNotFound):
 			http.Error(w, "card not found", http.StatusNotFound)
@@ -74,11 +71,6 @@ func (s *server) setOwnCardActive(w http.ResponseWriter, r *http.Request, active
 		}
 		return
 	}
-	// A suspended card must also leave the controller's offline list. Adding it
-	// back after reactivation waits for the next reconcile.
-	if !active {
-		s.dbsync.RevokeCard(card)
-	}
 	s.renderCardList(w, u.ID, "")
 }
 
@@ -91,8 +83,7 @@ func (s *server) handleCardRelabel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	label := strings.TrimSpace(r.FormValue("label"))
-	err = s.store.RelabelUserCard(u.ID, uint(id), label)
+	err = s.relabelCard(u.ID, uint(id), r.FormValue("label"))
 	if errors.Is(err, ErrNotFound) {
 		http.Error(w, "card not found", http.StatusNotFound)
 		return
@@ -161,7 +152,7 @@ func (s *server) renderCardList(w http.ResponseWriter, userID uint, errMsg strin
 // The next card read will be assigned to them rather than opening the door.
 func (s *server) handleCardPairStart(w http.ResponseWriter, r *http.Request) {
 	u := userFromContext(r.Context())
-	s.access.StartPairing(u.ID)
+	_ = s.access.StartPairing(u.ID) // the pairing status shows any error
 	s.renderPairStatus(w, u.ID)
 }
 

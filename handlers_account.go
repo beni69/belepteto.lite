@@ -35,37 +35,28 @@ func (s *server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 		s.renderAccountResult(w, "All password fields are required.", false)
 		return
 	}
-	if !CheckPassword(u.PasswordHash, currentPassword) {
-		s.renderAccountResult(w, "Current password is incorrect.", false)
-		return
-	}
 	if newPassword != confirmPassword {
 		s.renderAccountResult(w, "The new passwords do not match.", false)
 		return
 	}
 
-	hash, err := HashPassword(newPassword)
-	if errors.Is(err, bcrypt.ErrPasswordTooLong) {
-		s.renderAccountResult(w, "The new password is too long.", false)
-		return
-	}
-	if err != nil {
-		s.logger.Error("hash password", "err", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
-
-	if err := s.store.SetUserPassword(u.ID, hash, sessionID(r)); err != nil {
-		if errors.Is(err, ErrNotFound) {
+	if err := s.changePassword(u, currentPassword, newPassword, credential{sessionID: sessionID(r)}); err != nil {
+		switch {
+		case errors.Is(err, ErrWrongPassword):
+			s.renderAccountResult(w, "Current password is incorrect.", false)
+		case errors.Is(err, bcrypt.ErrPasswordTooLong):
+			s.renderAccountResult(w, "The new password is too long.", false)
+		case errors.Is(err, ErrNotFound):
 			http.Error(w, "user not found", http.StatusNotFound)
-			return
+		default:
+			s.logger.Error("change password", "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
 		}
-		s.logger.Error("change password", "err", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
 
-	s.renderAccountResult(w, "Password changed. Your other sessions have been signed out.", true)
+	w.Header().Set("HX-Trigger", "api-tokens-changed")
+	s.renderAccountResult(w, "Password changed. Your other sessions have been signed out and your API tokens revoked.", true)
 }
 
 // handleRevokeOtherSessions signs the account out everywhere except in the
@@ -76,12 +67,13 @@ func (s *server) handleRevokeOtherSessions(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	if err := s.store.DeleteOtherUserSessions(u.ID, sessionID(r)); err != nil {
+	if err := s.store.DeleteOtherUserSessions(u.ID, credential{sessionID: sessionID(r)}); err != nil {
 		s.logger.Error("revoke other sessions", "user", u.ID, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	s.renderAccountResult(w, "Your other sessions have been signed out.", true)
+	w.Header().Set("HX-Trigger", "api-tokens-changed")
+	s.renderAccountResult(w, "Your other sessions have been signed out and your API tokens revoked.", true)
 }
 
 func (s *server) renderAccountResult(w http.ResponseWriter, message string, success bool) {

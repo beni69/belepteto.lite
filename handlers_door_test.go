@@ -81,7 +81,7 @@ func TestDoorOpenControlOnlyShowsForCurrentAccess(t *testing.T) {
 	}
 
 	now := time.Now().UTC()
-	if err := store.CreateManualAccessGrant(user.ID, now.Add(-time.Minute), now.Add(time.Minute)); err != nil {
+	if _, err := store.CreateManualAccessGrant(user.ID, now.Add(-time.Minute), now.Add(time.Minute)); err != nil {
 		t.Fatalf("create active grant: %v", err)
 	}
 	resp, err = client.Get(srv.URL + "/")

@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,8 +27,13 @@ var recurringWeekdays = []struct {
 	{name: "sunday", day: time.Sunday},
 }
 
+// RecurringAccessScheduleView describes a schedule for the web UI and the API.
+// State is the machine-readable form of Status.
 type RecurringAccessScheduleView struct {
 	ID              uint
+	UserID          uint
+	DaysOfWeek      []string
+	State           accessState
 	Email           string
 	Days            string
 	StartTime       string
@@ -39,6 +45,7 @@ type RecurringAccessScheduleView struct {
 	SourceLabel     string
 	External        bool
 	PermanentAccess bool
+	ended           bool
 }
 
 func recurringAccessScheduleFromSpec(spec ExternalRecurringAccessSchedule) (RecurringAccessSchedule, error) {
@@ -226,11 +233,13 @@ func recurringDateWithin(value, from, to string) bool {
 	return value >= from && value <= to
 }
 
-func (s *Store) CreateManualRecurringAccessSchedule(userID uint, schedule RecurringAccessSchedule) error {
+// CreateManualRecurringAccessSchedule adds a schedule on behalf of an
+// administrator and returns its ID.
+func (s *Store) CreateManualRecurringAccessSchedule(userID uint, schedule RecurringAccessSchedule) (uint, error) {
 	if _, err := validateRecurringAccessSchedule(schedule); err != nil {
-		return err
+		return 0, err
 	}
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var user User
 		if err := tx.First(&user, userID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -244,6 +253,7 @@ func (s *Store) CreateManualRecurringAccessSchedule(userID uint, schedule Recurr
 		schedule.UserID = user.ID
 		return tx.Create(&schedule).Error
 	})
+	return schedule.ID, err
 }
 
 func (s *Store) HasActiveRecurringAccessSchedule(userID uint, at time.Time) (bool, error) {
@@ -283,8 +293,26 @@ func (s *Store) ListVisibleRecurringAccessSchedules(now time.Time) ([]RecurringA
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
+	views, err := s.recurringAccessScheduleViews(now, s.db)
+	return slices.DeleteFunc(views, func(view RecurringAccessScheduleView) bool { return view.ended }), err
+}
+
+// RecurringAccessScheduleByID returns a schedule that has not been revoked.
+func (s *Store) RecurringAccessScheduleByID(id uint, now time.Time) (RecurringAccessScheduleView, error) {
+	views, err := s.recurringAccessScheduleViews(now, s.db.Where("recurring_access_schedules.id = ?", id))
+	if err == nil && len(views) == 0 {
+		err = ErrNotFound
+	}
+	if err != nil {
+		return RecurringAccessScheduleView{}, err
+	}
+	return views[0], nil
+}
+
+func (s *Store) recurringAccessScheduleViews(now time.Time, q *gorm.DB) ([]RecurringAccessScheduleView, error) {
 	type row struct {
 		ID              uint
+		UserID          uint
 		Email           string
 		Active          bool
 		PermanentAccess bool
@@ -297,11 +325,11 @@ func (s *Store) ListVisibleRecurringAccessSchedules(now time.Time) ([]RecurringA
 		ExternalSource  *string
 	}
 	var rows []row
-	if err := s.db.Table("recurring_access_schedules").
-		Select("recurring_access_schedules.id, users.email, users.active, users.permanent_access, recurring_access_schedules.weekday_mask, recurring_access_schedules.start_minute, recurring_access_schedules.end_minute, recurring_access_schedules.from_date, recurring_access_schedules.to_date, recurring_access_schedules.time_zone, recurring_access_schedules.external_source").
+	if err := q.Table("recurring_access_schedules").
+		Select("recurring_access_schedules.id, recurring_access_schedules.user_id, users.email, users.active, users.permanent_access, recurring_access_schedules.weekday_mask, recurring_access_schedules.start_minute, recurring_access_schedules.end_minute, recurring_access_schedules.from_date, recurring_access_schedules.to_date, recurring_access_schedules.time_zone, recurring_access_schedules.external_source").
 		Joins("JOIN users ON users.id = recurring_access_schedules.user_id").
 		Where("recurring_access_schedules.revoked_at IS NULL").
-		Order("recurring_access_schedules.from_date ASC, users.email ASC").
+		Order("recurring_access_schedules.from_date ASC, users.email ASC, recurring_access_schedules.id ASC").
 		Scan(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -325,16 +353,17 @@ func (s *Store) ListVisibleRecurringAccessSchedules(now time.Time) ([]RecurringA
 		if err != nil {
 			return nil, err
 		}
-		if localDate > schedule.ToDate && !active {
-			continue
-		}
-		status := "Repeats weekly"
-		if !item.Active {
-			status = "Person inactive"
-		} else if localDate < schedule.FromDate {
-			status = "Starts later"
-		} else if active {
-			status = "Window active"
+		ended := localDate > schedule.ToDate && !active
+		state, status := accessWaiting, "Repeats weekly"
+		switch {
+		case !item.Active:
+			state, status = accessUserInactive, "Person inactive"
+		case ended:
+			state, status = accessEnded, "Ended"
+		case localDate < schedule.FromDate:
+			state, status = accessUpcoming, "Starts later"
+		case active:
+			state, status = accessActive, "Window active"
 		}
 		external := item.ExternalSource != nil && *item.ExternalSource != ""
 		sourceLabel := "Added here"
@@ -343,6 +372,10 @@ func (s *Store) ListVisibleRecurringAccessSchedules(now time.Time) ([]RecurringA
 		}
 		views = append(views, RecurringAccessScheduleView{
 			ID:              item.ID,
+			UserID:          item.UserID,
+			DaysOfWeek:      recurringWeekdayNames(schedule.WeekdayMask),
+			State:           state,
+			ended:           ended,
 			Email:           item.Email,
 			Days:            strings.Join(recurringWeekdayNames(schedule.WeekdayMask), ", "),
 			StartTime:       formatRecurringClock(schedule.StartMinute),

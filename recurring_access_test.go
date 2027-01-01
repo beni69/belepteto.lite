@@ -144,7 +144,7 @@ func TestCreateAndRevokeManualRecurringAccessSchedule(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse schedule: %v", err)
 	}
-	if err := store.CreateManualRecurringAccessSchedule(user.ID, schedule); err != nil {
+	if _, err := store.CreateManualRecurringAccessSchedule(user.ID, schedule); err != nil {
 		t.Fatalf("create recurring schedule: %v", err)
 	}
 	activeAt := time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC)

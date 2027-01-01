@@ -84,7 +84,7 @@ func logFilterFromRequest(r *http.Request, withResult bool) (logFilter, url.Valu
 		*bound.target = parsed
 		query.Set(bound.name, bound.value)
 	}
-	if from != "" && until != "" && !filter.Until.After(filter.From) {
+	if !filter.validRange() {
 		return logFilter{}, nil, errors.New("The end time must be later than the start time.")
 	}
 	return filter, query, nil
@@ -176,8 +176,14 @@ func (s *server) handleAdminEntryExport(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if err := s.exportEntries(w, filter); err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+	}
+}
+
+func (s *server) exportEntries(w http.ResponseWriter, filter logFilter) error {
 	header := []string{"timestamp_utc", "user", "card_uid_prefix", "source"}
-	s.exportLog(w, "entry-log.csv", header, func(beforeID uint) ([][]string, uint, error) {
+	return s.exportLog(w, "entry-log.csv", header, func(beforeID uint) ([][]string, uint, error) {
 		rows, err := s.store.EntriesBefore(filter, beforeID, logExportBatchSize)
 		records := make([][]string, 0, len(rows))
 		for _, row := range rows {
@@ -198,8 +204,14 @@ func (s *server) handleAdminCardReadExport(w http.ResponseWriter, r *http.Reques
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if err := s.exportCardReads(w, filter); err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+	}
+}
+
+func (s *server) exportCardReads(w http.ResponseWriter, filter logFilter) error {
 	header := []string{"timestamp_utc", "user", "card_uid_prefix", "result", "source"}
-	s.exportLog(w, "card-reads.csv", header, func(beforeID uint) ([][]string, uint, error) {
+	return s.exportLog(w, "card-reads.csv", header, func(beforeID uint) ([][]string, uint, error) {
 		rows, err := s.store.CardReadsBefore(filter, beforeID, logExportBatchSize)
 		records := make([][]string, 0, len(rows))
 		for _, row := range rows {
@@ -215,13 +227,13 @@ func (s *server) handleAdminCardReadExport(w http.ResponseWriter, r *http.Reques
 }
 
 // exportLog writes a CSV download batch by batch. nextBatch returns the records
-// after the given row ID and the ID to continue from.
-func (s *server) exportLog(w http.ResponseWriter, filename string, header []string, nextBatch func(beforeID uint) ([][]string, uint, error)) {
+// after the given row ID and the ID to continue from. An error means that nothing
+// was written yet, so the caller can still answer with one.
+func (s *server) exportLog(w http.ResponseWriter, filename string, header []string, nextBatch func(beforeID uint) ([][]string, uint, error)) error {
 	records, lastID, err := nextBatch(0)
 	if err != nil {
 		s.logger.Error("export log", "file", filename, "err", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
+		return err
 	}
 
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
@@ -234,10 +246,10 @@ func (s *server) exportLog(w http.ResponseWriter, filename string, header []stri
 		// WriteAll flushes and reports any earlier write error too.
 		if err := out.WriteAll(records); err != nil {
 			s.logger.Warn("log export interrupted", "file", filename, "err", err)
-			return
+			return nil
 		}
 		if len(records) < logExportBatchSize {
-			return
+			return nil
 		}
 		if records, lastID, err = nextBatch(lastID); err != nil {
 			s.logger.Error("export log", "file", filename, "err", err)

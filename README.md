@@ -15,6 +15,8 @@ just card reads, door open/deny, and card pairing for a single door.
 - **Users** pair cards to themselves from the web UI and manage their labels.
   They can also sign out their other sessions, which happens automatically when
   they change their password.
+- **Other apps** can do everything the web UI can through a documented
+  [JSON API](docs/api.md).
 - A **door controller** (cardreader hardware) connects over MQTT. When a card
   is read, the server decides open or deny and replies to the controller. All
   access decisions live in the server; the device is stateless.
@@ -63,7 +65,8 @@ All configuration is via environment variables:
 | `BELEPTETO_ADMIN_PASSWORD` | _(random)_ | Password for the seeded admin; random if unset |
 | `BELEPTETO_ADVANCED_MODE` | `false` | Set to `true` to switch permanently to [advanced mode](#simple-and-advanced-mode) |
 | `BELEPTETO_METRICS_TOKEN` | _(disabled)_ | Bearer token required to read the [Prometheus metrics](#metrics) |
-| `EXTERNAL_API_ACCESS_TOKEN` | _(disabled)_ | Bearer token required by the external access API (advanced mode only) |
+| `BELEPTETO_API_ALLOWED_ORIGINS` | _(none)_ | Comma-separated origins whose web pages may call the [API](docs/api.md#browser-apps-on-another-origin) |
+| `EXTERNAL_API_ACCESS_TOKEN` | _(disabled)_ | Bearer token required by the [access-grant-sets API](#external-api) (advanced mode only) |
 | `ISSUER_URL` | _(unset)_ | OIDC issuer URL; may be used instead of `WELL_KNOWN_URL` |
 | `WELL_KNOWN_URL` | _(unset)_ | Explicit OIDC discovery document URL; may be used instead of `ISSUER_URL` |
 | `CLIENT_ID` | _(unset)_ | Manually registered OIDC client ID |
@@ -73,8 +76,9 @@ All configuration is via environment variables:
 | `SSO_FRONTEND_URL` | _(unset)_ | Public frontend origin; successful SSO returns to its `/` path |
 | `LOGIN_BUTTON_TEXT` | `Bejelentkezés SSO-val` | Optional text for the SSO login button |
 
-The external API is disabled when `EXTERNAL_API_ACCESS_TOKEN` is empty. Set a
-long, random secret and send it in the `Authorization: Bearer <token>` header.
+The access-grant-sets API is disabled when `EXTERNAL_API_ACCESS_TOKEN` is empty.
+The rest of the [API](docs/api.md) has its own credentials and does not accept this
+token. Set a long, random secret and send it in the `Authorization: Bearer <token>` header.
 Do not put the token in a URL or request body. Expose the API over HTTPS.
 
 SSO is disabled when none of its core settings are set. If any are set, the
@@ -96,10 +100,10 @@ account. Later logins use the issuer and OIDC `sub` saved on the local user.
 The app starts in **simple mode**. Every active user can always open the door,
 and every paired card works until it is removed. There is no temporary access:
 the admin page has no entry windows, recurring schedules, or always-allowed
-setting, and the external API is not served.
+setting, and the API for them is not served.
 
 **Advanced mode** adds everything under [Time-limited entry](#time-limited-entry),
-including the external API. To enable it, start the app once with
+including its API. To enable it, start the app once with
 `BELEPTETO_ADVANCED_MODE=true`. The switch is stored in the database and is
 permanent: removing the variable or setting it to `false` does not switch back.
 Nobody's access changes at the switch; existing users stay always allowed.
@@ -127,7 +131,7 @@ protocol:
 - **Publishes** to `controller/{id}/doorControl` — plaintext `open <id>` or
   `deny <id>` for card reads (echoing the cardRead id), plain `ignore` for card
   reads while pairing, and plain `open` for authorized remote opens from the
-  signed-in web UI.
+  web UI or the API.
 - **Publishes** to `controller/{id}/command` — `alternativeColorOn` /
   `alternativeColorOff` to signal pairing mode on the reader.
 - **Publishes** to `controller/{id}/dbControl` — `get`, `add <uid>`, and
@@ -265,6 +269,9 @@ repeated fall-back clock interval applies in both occurrences; a spring-forward
 interval begins at the first valid local time that falls within it.
 
 ### External API
+
+This section covers synchronizing entry times from one trusted system. Everything
+else is in the [API guide](docs/api.md).
 
 `PUT /api/v1/access-grant-sets` replaces the complete desired list for one
 generic source/scope pair. It is intended for systems that may retry or miss
