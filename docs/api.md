@@ -82,11 +82,25 @@ A `write` scope does not include the `read` scope. API clients can never:
 - open the door or use any other endpoint under `/me`, because entries always
   belong to a person;
 - create, activate, or deactivate administrators, or change anyone's admin role;
+- set a password;
 - manage API clients.
 
-Choose scopes with care. A client with `people:write` sets the initial password of
-the people it creates, so it could sign in as one of them, and `cards:write` can
-give someone a working card.
+A client creates people without a password, so that it cannot sign in as them.
+They sign in with SSO, which links the account by its verified email address:
+
+```sh
+curl "$BASE/users" -H "Authorization: Bearer $CLIENT" \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"person@example.com","permanent_access":false}'
+```
+
+`permanent_access` is `true` unless you send `false`. In advanced mode, creating an
+always-allowed person also needs `access:write`; without it the answer is
+`403 insufficient_scope`. In simple mode everyone is always allowed, so
+`people:write` alone is enough to give someone door access there.
+
+Choose scopes with care. `people:write` can activate a person again with the access
+they had before, and `cards:write` can give someone a working card.
 
 An API client belongs to the instance, so it keeps working when the administrator
 who created it is deactivated. `GET /api-clients` shows `created_by_user_id`;
@@ -116,7 +130,7 @@ programs, and `message` is English text that may change:
 | --- | --- |
 | 400 | `invalid_json`, `invalid_request`, `password_too_long`, `invalid_scope`, `invalid_time_window`, `invalid_recurring_schedule` |
 | 401 | `unauthorized`, `invalid_credentials` |
-| 403 | `user_required`, `admin_required`, `insufficient_scope`, `admin_account`, `wrong_password`, `access_denied`, `card_permission_denied`, `card_suspended_by_admin` |
+| 403 | `user_required`, `admin_required`, `insufficient_scope`, `admin_account`, `password_not_allowed`, `wrong_password`, `access_denied`, `card_permission_denied`, `card_suspended_by_admin` |
 | 404 | `not_found`, `advanced_mode_required` |
 | 405 | `method_not_allowed` |
 | 409 | `email_taken`, `own_account`, `last_admin`, `card_limit_reached`, `pairing_busy`, `inactive_user` |

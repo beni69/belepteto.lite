@@ -345,7 +345,11 @@ paths:
       tags: [Administration]
       operationId: createUser
       summary: Register a person
-      description: API clients cannot create administrators.
+      description: |
+        API clients cannot create administrators (`admin_account`) or set a password
+        (`password_not_allowed`). In advanced mode they also need `access:write` to
+        create a person who is always allowed, which is the default
+        (`insufficient_scope`).
       x-required-scope: people:write
       requestBody:
         required: true
@@ -354,10 +358,15 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [email, password]
+              required: [email]
               properties:
                 email: {type: string}
-                password: {type: string, format: password, description: At most 72 bytes}
+                password:
+                  type: string
+                  format: password
+                  description: |
+                    At most 72 bytes. Required for administrators and not allowed for
+                    API clients. A person without a password can only sign in with SSO.
                 admin: {type: boolean, default: false}
                 permanent_access:
                   type: boolean

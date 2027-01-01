@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -462,13 +463,13 @@ func TestAPIPeople(t *testing.T) {
 	commands := subscribeDBControl(t, f.svc)
 	client := f.newClient(t, scopePeopleRead, scopePeopleWrite)
 
-	created := f.call(t, "POST", "/users", client, object{"email": "New@example.com", "password": "new-pw", "permanent_access": false}, 201)
+	created := f.call(t, "POST", "/users", client, object{"email": "New@example.com", "permanent_access": false}, 201)
 	if created["email"] != "new@example.com" || created["active"] != true || created["admin"] != false || created["permanent_access"] != false {
 		t.Errorf("created user = %v", created)
 	}
 	path := fmt.Sprintf("/users/%v", created["id"])
-	f.fail(t, "POST", "/users", client, object{"email": "new@example.com", "password": "x"}, 409, "email_taken")
-	f.fail(t, "POST", "/users", client, object{"email": "x@example.com"}, 400, "invalid_request")
+	f.fail(t, "POST", "/users", f.adminToken, object{"email": "new@example.com", "password": "x"}, 409, "email_taken")
+	f.fail(t, "POST", "/users", f.adminToken, object{"email": "x@example.com"}, 400, "invalid_request")
 	f.fail(t, "POST", "/users", client, object{"email": "x@example.com", "password": "x", "role": "admin"}, 400, "invalid_json")
 
 	emails := func(query string) string {
@@ -512,7 +513,7 @@ func TestAPIPeople(t *testing.T) {
 
 	// Administrator accounts are out of reach for API clients.
 	adminPath := fmt.Sprintf("/users/%d", f.admin.ID)
-	f.fail(t, "POST", "/users", client, object{"email": "x@example.com", "password": "x", "admin": true}, 403, "admin_account")
+	f.fail(t, "POST", "/users", client, object{"email": "x@example.com", "admin": true, "permanent_access": false}, 403, "admin_account")
 	f.fail(t, "POST", adminPath+"/deactivate", client, nil, 403, "admin_account")
 	f.fail(t, "POST", adminPath+"/activate", client, nil, 403, "admin_account")
 	f.fail(t, "PUT", path+"/admin", client, object{"admin": true}, 403, "user_required")
@@ -525,6 +526,35 @@ func TestAPIPeople(t *testing.T) {
 	}
 	f.fail(t, "GET", "/users/999", client, nil, 404, "not_found")
 	f.fail(t, "POST", "/users/999/activate", client, nil, 404, "not_found")
+}
+
+func TestAPIClientCreatesPeopleWithoutDoorAccess(t *testing.T) {
+	f := newAPIFixture(t, true)
+	people := f.newClient(t, scopePeopleWrite)
+	f.fail(t, "POST", "/users", people, object{"email": "a@example.com", "password": "pw", "permanent_access": false}, 403, "password_not_allowed")
+	f.fail(t, "POST", "/users", people, object{"email": "a@example.com"}, 403, "insufficient_scope")
+	f.fail(t, "POST", "/users", people, object{"email": "a@example.com", "permanent_access": true}, 403, "insufficient_scope")
+	if _, err := f.store.UserByEmail("a@example.com"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a refused request created the person: %v", err)
+	}
+
+	f.call(t, "POST", "/users", people, object{"email": "a@example.com", "permanent_access": false}, 201)
+	both := f.newClient(t, scopePeopleWrite, scopeAccessWrite)
+	if got := f.call(t, "POST", "/users", both, object{"email": "b@example.com"}, 201); got["permanent_access"] != true {
+		t.Errorf("person created with access:write = %v", got)
+	}
+
+	// Nobody can sign in with a password, but the SSO identity can be linked.
+	for _, password := range []string{"", "pw"} {
+		f.fail(t, "POST", "/auth/token", "", object{"email": "a@example.com", "password": password}, 401, "invalid_credentials")
+	}
+	assertSession(t, f.srv, login(t, f.srv, "a@example.com", ""), "web login", false)
+	if _, err := f.store.LinkOIDCIdentity("https://sso.example.com", "a", "a@example.com"); err != nil {
+		t.Errorf("link SSO identity: %v", err)
+	}
+
+	simple := newAPIFixture(t, false)
+	simple.call(t, "POST", "/users", simple.newClient(t, scopePeopleWrite), object{"email": "a@example.com"}, 201)
 }
 
 func TestAPICardPolicy(t *testing.T) {

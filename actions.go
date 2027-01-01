@@ -9,12 +9,13 @@ import (
 // both only read the request, call one of these, and present the result.
 
 var (
-	ErrOwnDeactivation = errors.New("you cannot deactivate your own account")
-	ErrOwnAdminRole    = errors.New("you cannot change your own admin role")
-	ErrAdminAccount    = errors.New("API clients cannot manage administrator accounts")
-	ErrMissingField    = errors.New("a required field is empty")
-	ErrWrongPassword   = errors.New("current password is incorrect")
-	ErrAdvancedOnly    = errors.New("only available in advanced mode")
+	ErrOwnDeactivation    = errors.New("you cannot deactivate your own account")
+	ErrOwnAdminRole       = errors.New("you cannot change your own admin role")
+	ErrAdminAccount       = errors.New("API clients cannot manage administrator accounts")
+	ErrPasswordNotAllowed = errors.New("API clients cannot set a password; leave it out, and the person can sign in with SSO")
+	ErrMissingField       = errors.New("a required field is empty")
+	ErrWrongPassword      = errors.New("current password is incorrect")
+	ErrAdvancedOnly       = errors.New("only available in advanced mode")
 )
 
 // authenticatePassword returns the active user with these credentials, or
@@ -66,20 +67,29 @@ func (s *server) checkActor(actor *User, targetID uint) error {
 	return nil
 }
 
+// createUser registers a person. An API client must not choose a password, because
+// it could then sign in as that person and open the door. Without a password, the
+// account has an empty hash, which no password matches, and only SSO can sign in.
 func (s *server) createUser(actor *User, email, password string, admin, permanentAccess bool) (*User, error) {
 	email = strings.TrimSpace(email)
-	if email == "" || password == "" {
+	if email == "" || (password == "" && actor != nil) {
 		return nil, ErrMissingField
 	}
 	if admin && actor == nil {
 		return nil, ErrAdminAccount
 	}
+	if password != "" && actor == nil {
+		return nil, ErrPasswordNotAllowed
+	}
 	if !permanentAccess && !s.advanced {
 		return nil, ErrAdvancedOnly
 	}
-	hash, err := HashPassword(password)
-	if err != nil {
-		return nil, err
+	hash := ""
+	if password != "" {
+		var err error
+		if hash, err = HashPassword(password); err != nil {
+			return nil, err
+		}
 	}
 	user := &User{Email: email, PasswordHash: hash, Admin: admin, Active: true}
 	if err := s.store.CreateUserWithAccess(user, permanentAccess); err != nil {

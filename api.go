@@ -290,12 +290,16 @@ func requireAPIAdmin(scope string) func(http.Handler) http.Handler {
 				return
 			}
 			if !client.HasScope(scope) {
-				writeAPIError(w, http.StatusForbidden, "insufficient_scope", "this API client needs the scope "+scope)
+				writeInsufficientScope(w, scope)
 				return
 			}
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+func writeInsufficientScope(w http.ResponseWriter, scope string) {
+	writeAPIError(w, http.StatusForbidden, "insufficient_scope", "this API client needs the scope "+scope)
 }
 
 // requireAPIAdminUser allows administrators and no API clients.
@@ -343,6 +347,7 @@ var apiErrors = []struct {
 	{ErrOwnAdminRole, http.StatusConflict, "own_account", ""},
 	{ErrLastAdmin, http.StatusConflict, "last_admin", ""},
 	{ErrAdminAccount, http.StatusForbidden, "admin_account", ""},
+	{ErrPasswordNotAllowed, http.StatusForbidden, "password_not_allowed", ""},
 	{ErrAdvancedOnly, http.StatusNotFound, "advanced_mode_required", ""},
 	{ErrDoorAccessDenied, http.StatusForbidden, "access_denied", "your door access is not active; no open request was sent"},
 	{ErrCardSuspendedByAdmin, http.StatusForbidden, "card_suspended_by_admin", ""},

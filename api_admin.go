@@ -88,7 +88,14 @@ func (s *server) handleAPIUserCreate(w http.ResponseWriter, r *http.Request) {
 	if !decodeAPIBody(w, r, &body) {
 		return
 	}
-	user, err := s.createUser(principalFrom(r).user, body.Email, body.Password, body.Admin, body.PermanentAccess)
+	p := principalFrom(r)
+	// Always-allowed access is door access, which people:write does not cover. In
+	// simple mode everyone has it, so there is nothing to ask for.
+	if p.client != nil && s.advanced && body.PermanentAccess && !p.client.HasScope(scopeAccessWrite) {
+		writeInsufficientScope(w, scopeAccessWrite+`, or "permanent_access": false`)
+		return
+	}
+	user, err := s.createUser(p.user, body.Email, body.Password, body.Admin, body.PermanentAccess)
 	if err != nil {
 		s.apiFail(w, r, err)
 		return
