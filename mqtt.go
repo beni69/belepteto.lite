@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"time"
 
 	mqtt "github.com/mochi-mqtt/server/v2"
 	"github.com/mochi-mqtt/server/v2/hooks/auth"
@@ -20,6 +21,9 @@ type Broker struct {
 	server *mqtt.Server
 	addr   string
 	subID  int
+
+	// expiringClient publishes messages that have an expiry, see PublishExpiring.
+	expiringClient *mqtt.Client
 
 	subscribeMu       sync.RWMutex
 	subscribeHandlers []SubscribeHandler
@@ -45,6 +49,8 @@ func NewBroker(logger *slog.Logger, addr string) (*Broker, error) {
 	}
 
 	b := &Broker{server: server, addr: addr}
+	b.expiringClient = server.NewClient(nil, "local", "inline-expiring", true)
+	b.expiringClient.Properties.ProtocolVersion = 5
 	if err := server.AddHook(&subscribeHook{broker: b}, nil); err != nil {
 		return nil, fmt.Errorf("add subscribe hook: %w", err)
 	}
@@ -73,6 +79,23 @@ func (b *Broker) Close() error {
 // Publish sends a message to a topic via the inline client.
 func (b *Broker) Publish(topic string, payload []byte, qos byte) error {
 	return b.server.Publish(topic, payload, false, qos)
+}
+
+// PublishExpiring is Publish for messages that are worthless after a while.
+// Messages with QoS above 0 are queued for disconnected clients that have a
+// persistent session. Without an expiry, a periodic message would fill that
+// queue and crowd out important ones, such as card revocations.
+//
+// Mochi only expires messages published by an MQTT 5 client, and its own inline
+// client is MQTT 3.1.1, so these go through a separate inline client.
+func (b *Broker) PublishExpiring(topic string, payload []byte, qos byte, expiry time.Duration) error {
+	return b.server.InjectPacket(b.expiringClient, packets.Packet{
+		FixedHeader: packets.FixedHeader{Type: packets.Publish, Qos: qos},
+		TopicName:   topic,
+		Payload:     payload,
+		PacketID:    uint16(qos), // only needed to pass validation, as in Server.Publish
+		Properties:  packets.Properties{MessageExpiryInterval: uint32(expiry / time.Second)},
+	})
 }
 
 // PublishString is a convenience for the plaintext commands the controller
