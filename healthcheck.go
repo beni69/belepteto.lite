@@ -7,15 +7,22 @@ import (
 )
 
 const (
-	// The spec gives no interval or controller timeout, only a recommended
-	// message expiry of 30 seconds. Three messages fit in that time, so a single
-	// late one does not make the server look offline.
+	// The spec recommends the expiry but gives no interval or controller timeout.
+	// Its first version asked for a message at least every minute and had the
+	// controller go offline after 2 minutes. This is well within both, and three
+	// messages fit in the expiry.
 	healthcheckInterval = 10 * time.Second
 	healthcheckExpiry   = 30 * time.Second
 
 	// A client that subscribes to the healthcheck gets one after this delay,
 	// which lets the SUBACK go out first.
 	healthcheckSubscribeDelay = time.Second
+
+	// On shutdown, clients get this long to acknowledge HealthcheckDown.
+	healthcheckDownTimeout = time.Second
+	// healthcheckCloseTimeout limits Close if a client that stopped reading
+	// blocks the broker.
+	healthcheckCloseTimeout = 2 * time.Second
 )
 
 // Healthcheck tells controllers that the server can process cards. A controller
@@ -31,6 +38,11 @@ type Healthcheck struct {
 
 	interval       time.Duration
 	subscribeDelay time.Duration
+
+	// pendingSubscribed merges the messages for clients that subscribe at about
+	// the same time, since each message goes to every subscriber.
+	mu                sync.Mutex
+	pendingSubscribed *time.Timer
 
 	subscribed chan struct{}
 	stop       chan struct{}
@@ -56,12 +68,16 @@ func (h *Healthcheck) Start() {
 	go h.run()
 }
 
-// Close stops publishing and reports the server as down. No HealthcheckUp is
-// sent after it returns. It must only be called after Start, and before the
+// Close stops publishing, reports the server as down, and waits until connected
+// clients have received that. It must only be called after Start, and before the
 // broker is closed.
 func (h *Healthcheck) Close() {
 	h.closeOnce.Do(func() { close(h.stop) })
-	<-h.done
+	select {
+	case <-h.done:
+	case <-time.After(healthcheckCloseTimeout):
+		h.logger.Warn("healthcheck did not stop in time")
+	}
 }
 
 // run does all the publishing, so HealthcheckDown is always the last message.
@@ -75,6 +91,9 @@ func (h *Healthcheck) run() {
 		select {
 		case <-h.stop:
 			h.publish(HealthcheckDown)
+			if !h.broker.WaitDelivered(healthcheckDownTimeout) {
+				h.logger.Warn("not every client acknowledged the shutdown")
+			}
 			return
 		case <-ticker.C:
 		case <-h.subscribed:
@@ -87,7 +106,15 @@ func (h *Healthcheck) onClientSubscribed(_, filter string) {
 	if !filterMatchesTopic(filter, BackendHealthcheck) {
 		return
 	}
-	time.AfterFunc(h.subscribeDelay, func() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.pendingSubscribed != nil {
+		return
+	}
+	h.pendingSubscribed = time.AfterFunc(h.subscribeDelay, func() {
+		h.mu.Lock()
+		h.pendingSubscribed = nil
+		h.mu.Unlock()
 		select {
 		case h.subscribed <- struct{}{}:
 		default: // one is already due
