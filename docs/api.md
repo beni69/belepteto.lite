@@ -76,11 +76,12 @@ Without `expires_in_days`, a client works until it is revoked with
 | `card-policy:read`, `card-policy:write` | Read and change card settings and per-person overrides |
 | `logs:read` | Read and export the entry log and card reads |
 | `access:read`, `access:write` | Read and change always-allowed access, entry windows, and recurring schedules |
+| `door:open` | Open the door on behalf of a person who may enter at that moment |
 
 A `write` scope does not include the `read` scope. API clients can never:
 
-- open the door or use any other endpoint under `/me`, because entries always
-  belong to a person;
+- use the endpoints under `/me`, or open the door without naming a person, because
+  entries always belong to someone;
 - create, activate, or deactivate administrators, or change anyone's admin role;
 - set a password;
 - manage API clients.
@@ -114,7 +115,8 @@ always-allowed person also needs `access:write`; without it the answer is
 `people:write` alone is enough to give someone door access there.
 
 Choose scopes with care. `people:write` can activate a person again with the access
-they had before, and `cards:write` can give someone a working card.
+they had before, and `cards:write` can give someone a working card. `door:open` and
+`access:write` together can open the door at any time.
 
 An API client belongs to the instance, so it keeps working when the administrator
 who created it is deactivated. `GET /api-clients` shows `created_by_user_id`;
@@ -144,7 +146,7 @@ programs, and `message` is English text that may change:
 | --- | --- |
 | 400 | `invalid_json`, `invalid_request`, `password_too_long`, `invalid_scope`, `invalid_time_window`, `invalid_recurring_schedule` |
 | 401 | `unauthorized`, `invalid_credentials` |
-| 403 | `user_required`, `admin_required`, `insufficient_scope`, `admin_account`, `password_not_allowed`, `wrong_password`, `access_denied`, `card_permission_denied`, `card_suspended_by_admin` |
+| 403 | `user_required`, `client_required`, `admin_required`, `insufficient_scope`, `admin_account`, `password_not_allowed`, `wrong_password`, `access_denied`, `card_permission_denied`, `card_suspended_by_admin` |
 | 404 | `not_found`, `advanced_mode_required` |
 | 405 | `method_not_allowed` |
 | 409 | `email_taken`, `own_account`, `last_admin`, `card_limit_reached`, `pairing_busy`, `inactive_user` |
@@ -165,7 +167,7 @@ a misspelled filter cannot silently return more than you asked for.
   working.
 - Changing a password: 10 failed attempts per user in 15 minutes, counted apart
   from sign-ins.
-- Opening the door: 10 requests per user in a minute.
+- Opening the door: 10 requests per person in a minute, and 60 per API client.
 
 A `429` response has a `Retry-After` header with the seconds to wait. The counters
 are in memory and start again when the server restarts.
@@ -218,6 +220,31 @@ curl -X POST "$BASE/me/door/open" -H "Authorization: Bearer $TOKEN"
 The server checks the user's access again on every request and logs a remote entry.
 `202 Accepted` means that the request was sent, not that the door opened. Ask the
 user for confirmation first, as the web UI does.
+
+If the controller does not receive the command within about two seconds, it
+expires, so that the door cannot open later when nobody expects it.
+
+### From another application
+
+An application with its own users can open the door for them, so they need no
+second account to sign in with. Its server uses an API client with `door:open` and
+names the person:
+
+```sh
+curl "$BASE/users/42/door" -H "Authorization: Bearer $CLIENT"
+# {"can_open":true}
+curl -X POST "$BASE/users/42/door/open" -H "Authorization: Bearer $CLIENT"
+# {"status":"requested"}
+```
+
+- The application is responsible for knowing who is asking. Keep the secret on its
+  server, never in a mobile app or a web page.
+- The person must be allowed to enter at that moment, by the same rules as for a
+  card. Otherwise the answer is `403 access_denied` and nothing is sent.
+- The entry log shows the person and the name of the client.
+- Do not retry a failed request automatically.
+- Administrators cannot use it with a personal token (`client_required`), because
+  the log would not show who really opened the door.
 
 ## Pairing a card
 

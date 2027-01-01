@@ -265,7 +265,11 @@ func (s *server) handleAPIRevokeOtherSessions(w http.ResponseWriter, r *http.Req
 }
 
 func (s *server) handleAPIDoorStatus(w http.ResponseWriter, r *http.Request) {
-	canOpen, err := s.access.CanOpenDoor(principalFrom(r).user.ID)
+	s.writeAPIDoorStatus(w, r, principalFrom(r).user.ID)
+}
+
+func (s *server) writeAPIDoorStatus(w http.ResponseWriter, r *http.Request, userID uint) {
+	canOpen, err := s.access.CanOpenDoor(userID)
 	if err != nil {
 		s.apiFail(w, r, err)
 		return
@@ -274,16 +278,21 @@ func (s *server) handleAPIDoorStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleAPIDoorOpen(w http.ResponseWriter, r *http.Request) {
-	user := principalFrom(r).user
-	if !limitAPI(w, s.doorLimiter, userLimitKey(user.ID)) {
+	s.openAPIDoor(w, r, principalFrom(r).user.ID, nil)
+}
+
+// openAPIDoor opens the door for a user. The limit per user is shared by the
+// user's own requests and those of API clients.
+func (s *server) openAPIDoor(w http.ResponseWriter, r *http.Request, userID uint, via *APIClient) {
+	if !limitAPI(w, s.doorLimiter, userLimitKey(userID)) {
 		return
 	}
-	if err := s.access.OpenDoorForUser(user.ID); err != nil {
+	if err := s.access.OpenDoorForUser(userID, via); err != nil {
 		if errors.Is(err, ErrDoorAccessDenied) {
 			s.apiFail(w, r, err)
 			return
 		}
-		s.logger.Error("publish remote door open", "user", user.ID, "err", err)
+		s.logger.Error("publish remote door open", "user", userID, "err", err)
 		writeAPIError(w, http.StatusServiceUnavailable, "open_failed", "could not send the open request")
 		return
 	}

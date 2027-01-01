@@ -14,6 +14,9 @@ var (
 	ErrPairingBusy      = errors.New("the reader is busy with another pairing")
 )
 
+// doorControlExpiry is what the protocol recommends for doorControl.
+const doorControlExpiry = time.Second
+
 // PairingState is the lifecycle of the single global pairing session.
 type PairingState string
 
@@ -105,8 +108,9 @@ func (a *AccessService) userHasDoorAccess(user *User, at time.Time) (bool, error
 
 // OpenDoorForUser rechecks authorization immediately before publishing the
 // controller's remote-open command. Unlike card-read replies, remote opens have
-// no card-read correlation ID, so the protocol command is plain "open".
-func (a *AccessService) OpenDoorForUser(userID uint) error {
+// no card-read correlation ID, so the protocol command is plain "open". via is the
+// API client that asked on the user's behalf, or nil if the user asked directly.
+func (a *AccessService) OpenDoorForUser(userID uint, via *APIClient) error {
 	now := time.Now().UTC()
 	allowed, err := a.CanOpenDoorAt(userID, now)
 	if err != nil {
@@ -116,15 +120,25 @@ func (a *AccessService) OpenDoorForUser(userID uint) error {
 		a.metrics.AccessEvent(accessRemote, false)
 		return ErrDoorAccessDenied
 	}
-	if err := a.broker.PublishString(a.topics.DoorControl(), DoorOpen, QoSExactlyOnce); err != nil {
+	if err := a.publishDoorControl(DoorOpen); err != nil {
 		return err
 	}
 	a.metrics.AccessEvent(accessRemote, true)
-	if err := a.store.CreateEntry(&Entry{UserID: &userID, CreatedAt: now}); err != nil {
+	entry := &Entry{UserID: &userID, CreatedAt: now}
+	if via != nil {
+		entry.APIClient = &via.Name
+	}
+	if err := a.store.CreateEntry(entry); err != nil {
 		a.logger.Error("log remote door open", "user", userID, "err", err)
 	}
 	a.logger.Info("remote door open requested", "user", userID)
 	return nil
+}
+
+// publishDoorControl sends a command that is only useful right away. A door must
+// not open minutes later because the controller was offline.
+func (a *AccessService) publishDoorControl(cmd string) error {
+	return a.broker.PublishExpiring(a.topics.DoorControl(), []byte(cmd), QoSExactlyOnce, doorControlExpiry)
 }
 
 // Start subscribes to the controller's cardRead and entries topics. Call it
@@ -347,7 +361,7 @@ func (a *AccessService) handleAccessRead(msg CardReadMsg, receivedAt time.Time) 
 	}
 
 	if anyMatch {
-		if err := a.broker.PublishString(a.topics.DoorControl(), DoorControlWithID(DoorOpen, msg.ID), QoSExactlyOnce); err != nil {
+		if err := a.publishDoorControl(DoorControlWithID(DoorOpen, msg.ID)); err != nil {
 			a.logger.Error("publish open", "err", err)
 		} else {
 			// receivedAt and not received: UTC() drops the monotonic clock.
@@ -369,7 +383,7 @@ func (a *AccessService) handleAccessRead(msg CardReadMsg, receivedAt time.Time) 
 		return
 	}
 
-	if err := a.broker.PublishString(a.topics.DoorControl(), DoorControlWithID(DoorDeny, msg.ID), QoSExactlyOnce); err != nil {
+	if err := a.publishDoorControl(DoorControlWithID(DoorDeny, msg.ID)); err != nil {
 		a.logger.Error("publish deny", "err", err)
 	} else {
 		a.metrics.CardReadAnswered(time.Since(receivedAt))
@@ -421,7 +435,7 @@ func (a *AccessService) handlePairingRead(session pairingSession, msg CardReadMs
 	// localDB lookup) — the user is assigning a card, not entering. Unlike open
 	// and deny, ignore does not take the cardRead ID. Like them, it must not wait
 	// for a database write.
-	if err := a.broker.PublishString(a.topics.DoorControl(), DoorIgnore, QoSExactlyOnce); err != nil {
+	if err := a.publishDoorControl(DoorIgnore); err != nil {
 		a.logger.Error("publish ignore", "err", err)
 	}
 	defer a.endPairing()

@@ -21,7 +21,7 @@ func (s *server) handleDoorOpenControl(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleDoorOpen(w http.ResponseWriter, r *http.Request) {
 	user := userFromContext(r.Context())
-	if err := s.access.OpenDoorForUser(user.ID); err != nil {
+	if err := s.access.OpenDoorForUser(user.ID, nil); err != nil {
 		if errors.Is(err, ErrDoorAccessDenied) {
 			writeJSON(w, http.StatusForbidden, map[string]any{
 				"ok":      false,

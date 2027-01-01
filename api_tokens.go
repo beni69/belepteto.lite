@@ -17,8 +17,8 @@ import (
 
 // API credentials. A personal token acts as its user, with exactly that user's
 // rights. An API client is a machine without a user: it may only do what its
-// scopes allow, and never anything that belongs to a person, such as opening
-// the door. Only hashes are stored, so a credential is shown once, on creation.
+// scopes allow. With door:open it can open the door, but only for a named user
+// who may enter at that moment. Only hashes are stored, so a credential is shown once, on creation.
 
 const (
 	apiTokenPrefix     = "blt_" // personal token
@@ -42,6 +42,7 @@ const (
 	scopeLogsRead        = "logs:read"
 	scopeAccessRead      = "access:read"
 	scopeAccessWrite     = "access:write"
+	scopeDoorOpen        = "door:open"
 )
 
 var apiScopes = []string{
@@ -50,6 +51,7 @@ var apiScopes = []string{
 	scopeCardPolicyRead, scopeCardPolicyWrite,
 	scopeLogsRead,
 	scopeAccessRead, scopeAccessWrite,
+	scopeDoorOpen,
 }
 
 var (

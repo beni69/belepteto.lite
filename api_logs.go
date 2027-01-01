@@ -14,6 +14,7 @@ type apiEntry struct {
 	Method    string    `json:"method"`
 	UIDPrefix *string   `json:"uid_prefix"`
 	Source    string    `json:"source"`
+	APIClient *string   `json:"api_client"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -34,6 +35,7 @@ func presentEntry(row EntryView) apiEntry {
 		Method:    "card",
 		UIDPrefix: row.CardUIDPrefix,
 		Source:    row.Source,
+		APIClient: row.APIClient,
 		CreatedAt: row.CreatedAt.UTC(),
 	}
 	if row.UserID != nil {

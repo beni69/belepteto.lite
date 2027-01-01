@@ -136,7 +136,10 @@ type Entry struct {
 	CardUID *string `gorm:"index"`
 	// CardUIDPrefix is nil when CardUID is nil and otherwise contains the first
 	// two characters of the normalized UID for the admin log.
-	CardUIDPrefix *string   `gorm:"column:card_uid_prefix"`
-	Source        string    `gorm:"not null;default:server"`
-	CreatedAt     time.Time `gorm:"index"`
+	CardUIDPrefix *string `gorm:"column:card_uid_prefix"`
+	Source        string  `gorm:"not null;default:server"`
+	// APIClient is the name of the API client that opened the door on the user's
+	// behalf. It is a copy, so that the log outlives the client.
+	APIClient *string   `gorm:"column:api_client"`
+	CreatedAt time.Time `gorm:"index"`
 }

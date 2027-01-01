@@ -226,7 +226,7 @@ func TestLogsShowEventSource(t *testing.T) {
 		}
 	}
 	if got := joinRecords(f.export(t, entryExportPath+since)[1:]); got !=
-		"2026-08-01T00:00:01Z,alice@example.com,AA,offline\n2026-08-01T00:00:00Z,,,manual" {
+		"2026-08-01T00:00:01Z,alice@example.com,AA,offline,\n2026-08-01T00:00:00Z,,,manual," {
 		t.Errorf("entry export = %q", got)
 	}
 	if got := joinRecords(f.export(t, cardReadExportPath+since)[1:]); got != "2026-08-01T00:00:00Z,,AA,denied,timeout" {

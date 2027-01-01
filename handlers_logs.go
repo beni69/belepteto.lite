@@ -182,7 +182,7 @@ func (s *server) handleAdminEntryExport(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *server) exportEntries(w http.ResponseWriter, filter logFilter) error {
-	header := []string{"timestamp_utc", "user", "card_uid_prefix", "source"}
+	header := []string{"timestamp_utc", "user", "card_uid_prefix", "source", "api_client"}
 	return s.exportLog(w, "entry-log.csv", header, func(beforeID uint) ([][]string, uint, error) {
 		rows, err := s.store.EntriesBefore(filter, beforeID, logExportBatchSize)
 		records := make([][]string, 0, len(rows))
@@ -191,7 +191,11 @@ func (s *server) exportEntries(w http.ResponseWriter, filter logFilter) error {
 			if row.CardUIDPrefix != nil {
 				prefix = *row.CardUIDPrefix
 			}
-			records = append(records, []string{csvTime(row.CreatedAt), csvText(row.Email), csvText(prefix), row.Source})
+			client := ""
+			if row.APIClient != nil {
+				client = *row.APIClient
+			}
+			records = append(records, []string{csvTime(row.CreatedAt), csvText(row.Email), csvText(prefix), row.Source, csvText(client)})
 			beforeID = row.ID
 		}
 		return records, beforeID, err

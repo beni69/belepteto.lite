@@ -35,6 +35,7 @@ const (
 	apiPasswordWindow     = 15 * time.Minute
 	apiDoorOpenAttempts   = 10
 	apiDoorOpenWindow     = time.Minute
+	apiClientDoorOpens    = 60 // per API client in the same window
 	apiPrincipalCtxKey    = ctxKey("api-principal")
 	apiUnauthorizedReason = "a valid bearer credential is required"
 )
@@ -112,6 +113,9 @@ func (s *server) mountAPI(r chi.Router) {
 		scoped(scopePeopleWrite).Post("/users/{id}/deactivate", s.handleAPIUserDeactivate)
 		// No scope covers the admin role, so only administrators can change it.
 		r.With(requireAPIAdminUser).Put("/users/{id}/admin", s.handleAPIUserAdmin)
+
+		scoped(scopeDoorOpen).Get("/users/{id}/door", s.handleAPIUserDoorStatus)
+		r.With(requireAPIAdmin(scopeDoorOpen), requireAPIClient).Post("/users/{id}/door/open", s.handleAPIUserDoorOpen)
 
 		scoped(scopeCardsRead).Get("/users/{id}/cards", s.handleAPIUserCards)
 		scoped(scopeCardsRead).Get("/users/{id}/pairing", s.handleAPIUserPairingStatus)
@@ -302,6 +306,18 @@ func writeInsufficientScope(w http.ResponseWriter, scope string) {
 	writeAPIError(w, http.StatusForbidden, "insufficient_scope", "this API client needs the scope "+scope)
 }
 
+// requireAPIClient refuses administrators where acting for someone else would
+// leave a log that does not show who really did it.
+func requireAPIClient(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if principalFrom(r).client == nil {
+			writeAPIError(w, http.StatusForbidden, "client_required", "only API clients can do this; open the door for yourself with /me/door/open")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // requireAPIAdminUser allows administrators and no API clients.
 func requireAPIAdminUser(next http.Handler) http.Handler {
 	return requireAPIUser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -349,7 +365,7 @@ var apiErrors = []struct {
 	{ErrAdminAccount, http.StatusForbidden, "admin_account", ""},
 	{ErrPasswordNotAllowed, http.StatusForbidden, "password_not_allowed", ""},
 	{ErrAdvancedOnly, http.StatusNotFound, "advanced_mode_required", ""},
-	{ErrDoorAccessDenied, http.StatusForbidden, "access_denied", "your door access is not active; no open request was sent"},
+	{ErrDoorAccessDenied, http.StatusForbidden, "access_denied", "door access is not active; no open request was sent"},
 	{ErrCardSuspendedByAdmin, http.StatusForbidden, "card_suspended_by_admin", ""},
 	{ErrCardLimitReached, http.StatusConflict, "card_limit_reached", "this account has reached its active card limit"},
 	{ErrCardPairingDisabled, http.StatusForbidden, "card_permission_denied", "an administrator has turned this off for your account"},

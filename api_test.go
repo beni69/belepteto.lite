@@ -218,6 +218,9 @@ func TestAPIAuthorization(t *testing.T) {
 			f.fail(t, method, path, allScopes, nil, 403, "user_required")
 			continue
 		}
+		if operation["x-clients-only"] == true {
+			f.fail(t, method, path, f.adminToken, nil, 403, "client_required")
+		}
 		others := slices.DeleteFunc(slices.Clone(apiScopes), func(s string) bool { return s == scope })
 		f.fail(t, method, path, f.newClient(t, others...), nil, 403, "insufficient_scope")
 		// With the documented scope, the request gets past authorization.
@@ -436,6 +439,68 @@ func TestAPIDoor(t *testing.T) {
 		f.call(t, "POST", "/me/door/open", f.adminToken, nil, 202)
 	}
 	f.fail(t, "POST", "/me/door/open", f.adminToken, nil, 429, "rate_limited")
+}
+
+func TestAPIDoorForAnotherPerson(t *testing.T) {
+	f := newAPIFixture(t, true)
+	door := make(chan string, 128)
+	if err := f.svc.broker.Subscribe(f.svc.topics.DoorControl(), func(_ string, p []byte) { door <- string(p) }); err != nil {
+		t.Fatal(err)
+	}
+	client := f.newClient(t, scopeDoorOpen)
+	path := fmt.Sprintf("/users/%d/door", f.user.ID)
+
+	if got := f.call(t, "GET", path, client, nil, 200); got["can_open"] != true {
+		t.Errorf("door = %v", got)
+	}
+	f.call(t, "POST", path+"/open", client, nil, 202)
+	if got := waitFor(t, door); got != DoorOpen {
+		t.Errorf("door command = %q", got)
+	}
+	f.call(t, "POST", "/me/door/open", f.userToken, nil, 202)
+	waitFor(t, door)
+	entries := items(t, f.call(t, "GET", "/logs/entries", f.adminToken, nil, 200))
+	if len(entries) != 2 || entries[1]["api_client"] != "test" || entries[1]["email"] != "user@example.com" || entries[0]["api_client"] != nil {
+		t.Errorf("entries = %v", entries)
+	}
+	_, csv := f.request(t, "GET", "/logs/entries.csv", f.adminToken, nil)
+	if !strings.Contains(string(csv), ",user@example.com,,server,test\n") {
+		t.Errorf("CSV = %q", csv)
+	}
+
+	// The person's own rules decide, not the client's scope.
+	f.call(t, "PUT", fmt.Sprintf("/users/%d/access", f.user.ID), f.adminToken, object{"permanent_access": false}, 200)
+	if got := f.call(t, "GET", path, client, nil, 200); got["can_open"] != false {
+		t.Errorf("door without access = %v", got)
+	}
+	f.fail(t, "POST", path+"/open", client, nil, 403, "access_denied")
+	now := time.Now().UTC()
+	if _, err := f.store.CreateManualAccessGrant(f.user.ID, now.Add(-time.Minute), now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	f.call(t, "POST", path+"/open", client, nil, 202)
+	waitFor(t, door)
+	if err := f.store.SetUserActive(f.user.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	f.fail(t, "POST", path+"/open", client, nil, 403, "access_denied")
+	f.fail(t, "POST", "/users/999/door/open", client, nil, 404, "not_found")
+	expectNothing(t, door)
+}
+
+func TestAPIDoorClientLimit(t *testing.T) {
+	f := newAPIFixture(t, true)
+	client := f.newClient(t, scopeDoorOpen)
+	for range apiClientDoorOpens {
+		f.fail(t, "POST", "/users/999/door/open", client, nil, 404, "not_found")
+	}
+	f.fail(t, "POST", fmt.Sprintf("/users/%d/door/open", f.user.ID), client, nil, 429, "rate_limited")
+	// Another client is not affected, but the limit per person applies to it.
+	other := f.newClient(t, scopeDoorOpen)
+	for range apiDoorOpenAttempts {
+		f.call(t, "POST", fmt.Sprintf("/users/%d/door/open", f.user.ID), other, nil, 202)
+	}
+	f.fail(t, "POST", fmt.Sprintf("/users/%d/door/open", f.user.ID), other, nil, 429, "rate_limited")
 }
 
 func TestAPIOwnCards(t *testing.T) {
@@ -713,7 +778,7 @@ func TestAPILogs(t *testing.T) {
 	}
 
 	for path, want := range map[string]string{
-		"/logs/entries.csv" + query:          "timestamp_utc,user,card_uid_prefix,source\n2026-03-02T12:00:00Z,user@example.com,AA,server\n",
+		"/logs/entries.csv" + query:          "timestamp_utc,user,card_uid_prefix,source,api_client\n2026-03-02T12:00:00Z,user@example.com,AA,server,\n",
 		"/logs/card-reads.csv?result=denied": "timestamp_utc,user,card_uid_prefix,result,source\n2026-03-04T00:00:00Z,,BB,denied,server\n",
 	} {
 		if resp, body := f.request(t, "GET", path, client, nil); resp.StatusCode != 200 || string(body) != want {
@@ -856,7 +921,7 @@ func TestAPIClients(t *testing.T) {
 	f.fail(t, "GET", "/logs/entries", secret, nil, 401, "unauthorized")
 
 	f.fail(t, "POST", "/api-clients", f.adminToken, object{"name": "x", "scopes": []string{}}, 400, "invalid_scope")
-	f.fail(t, "POST", "/api-clients", f.adminToken, object{"name": "x", "scopes": []string{"door:open"}}, 400, "invalid_scope")
+	f.fail(t, "POST", "/api-clients", f.adminToken, object{"name": "x", "scopes": []string{"door:unlock"}}, 400, "invalid_scope")
 	f.fail(t, "POST", "/api-clients", f.adminToken, object{"scopes": []string{"logs:read"}}, 400, "invalid_request")
 
 	past := time.Now().Add(-time.Second)

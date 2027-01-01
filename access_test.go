@@ -340,7 +340,7 @@ func TestRemoteOpenPublishesAndLogsEntry(t *testing.T) {
 	f := newAccessFixture(t)
 	user := seedUser(t, f.store, "remote@example.com", "pw", false)
 
-	if err := f.access.OpenDoorForUser(user.ID); err != nil {
+	if err := f.access.OpenDoorForUser(user.ID, nil); err != nil {
 		t.Fatalf("remote open: %v", err)
 	}
 	if got := waitFor(t, f.door); got != DoorOpen {
@@ -393,17 +393,17 @@ func TestRemoteOpenChecksCurrentAccessAndActiveUser(t *testing.T) {
 		t.Fatalf("inactive user access = %v, err = %v; want false", canOpen, err)
 	}
 
-	if err := f.access.OpenDoorForUser(denied.ID); !errors.Is(err, ErrDoorAccessDenied) {
+	if err := f.access.OpenDoorForUser(denied.ID, nil); !errors.Is(err, ErrDoorAccessDenied) {
 		t.Fatalf("open expired grant error = %v, want ErrDoorAccessDenied", err)
 	}
-	if err := f.access.OpenDoorForUser(inactive.ID); !errors.Is(err, ErrDoorAccessDenied) {
+	if err := f.access.OpenDoorForUser(inactive.ID, nil); !errors.Is(err, ErrDoorAccessDenied) {
 		t.Fatalf("open inactive user error = %v, want ErrDoorAccessDenied", err)
 	}
 	if got := len(f.door); got != 0 {
 		t.Fatalf("denied remote opens published %d door commands", got)
 	}
 
-	if err := f.access.OpenDoorForUser(allowed.ID); err != nil {
+	if err := f.access.OpenDoorForUser(allowed.ID, nil); err != nil {
 		t.Fatalf("open with current grant: %v", err)
 	}
 	if got := waitFor(t, f.door); got != DoorOpen {
