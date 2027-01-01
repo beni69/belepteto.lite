@@ -49,6 +49,9 @@ type AccessService struct {
 	// itself is gone.
 	lastResult map[uint]PairingStatus
 	timer      *time.Timer
+
+	// reported saves the events from entries. It is set by Start.
+	reported *eventRecorder
 }
 
 type pairingSession struct {
@@ -117,16 +120,23 @@ func (a *AccessService) OpenDoorForUser(userID uint) error {
 	return nil
 }
 
-// Start subscribes to the controller's cardRead and entries topics.
+// Start subscribes to the controller's cardRead and entries topics. Call it
+// before the broker starts: messages that arrive without a subscription are
+// acknowledged to the controller and lost.
 func (a *AccessService) Start() error {
+	a.reported = newEventRecorder(a.store, a.logger)
 	if err := a.broker.Subscribe(a.topics.CardRead(), a.onCardRead); err != nil {
 		return err
 	}
 	return a.broker.Subscribe(a.topics.Entries(), a.onEntry)
 }
 
-// Close stops any running pairing timer.
+// Close saves the reported events that are still queued and stops any running
+// pairing timer. Call it after the broker is closed, so that no more arrive.
 func (a *AccessService) Close() {
+	if a.reported != nil {
+		a.reported.Close()
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.timer != nil {
@@ -332,61 +342,28 @@ func (a *AccessService) handleAccessRead(msg CardReadMsg, received time.Time) {
 	a.logger.Info("access denied", "readID", msg.ID)
 }
 
-// onEntry logs an event that the controller already handled without the server:
-// a card checked against its localDB, or an opening with the physical button. It
-// never publishes a door command.
+// onEntry queues an event that the controller already handled without the
+// server: a card checked against its localDB, or an opening with the physical
+// button. It never publishes a door command.
 func (a *AccessService) onEntry(_ string, payload []byte) {
 	received := time.Now().UTC()
 
-	var msg EntryMsg
-	if err := json.Unmarshal(payload, &msg); err != nil {
-		a.logger.Error("parse entries", "err", err)
-		return
-	}
-	if err := msg.Validate(); err != nil {
+	msg, err := ParseEntryMsg(payload)
+	if err != nil {
 		a.logger.Error("invalid entries message", "err", err)
 		return
 	}
-	at := EventTime(msg.Timestamp, received)
-
-	if msg.Type == EntryManual {
-		if err := a.store.CreateEntry(&Entry{Source: msg.Type, CreatedAt: at}); err != nil {
-			a.logger.Error("log manual entry", "err", err)
-			return
-		}
-		a.logger.Info("manual door open reported", "at", at)
-		return
+	event := ReportedEvent{Type: msg.Type, Card: msg.Card, Accepted: msg.Accepted, At: received}
+	if PlausibleEventTime(msg.Timestamp, received) {
+		event.At = EventTime(msg.Timestamp, received)
+		event.ControllerTime = true
+	} else if msg.Timestamp != 0 {
+		// The event did happen, so keep it, but a wrong time would hide it at
+		// one end of the log.
+		a.logger.Warn("entries message has an implausible time, using the time of receipt",
+			"type", msg.Type, "timestamp", msg.Timestamp)
 	}
-
-	// The card may have been unpaired since, so an accepted card can have no
-	// owner. The opening still happened and is logged without a person.
-	var userID *uint
-	if _, user, err := a.store.CardOwner(msg.Card); err == nil {
-		userID = &user.ID
-	} else if !errors.Is(err, ErrNotFound) {
-		a.logger.Error("look up card owner", "err", err)
-	}
-
-	if err := a.store.CreateCardRead(&CardRead{
-		CardUID:   msg.Card,
-		UserID:    userID,
-		Accepted:  msg.Accepted,
-		Source:    msg.Type,
-		CreatedAt: at,
-	}); err != nil {
-		a.logger.Error("log reported cardRead", "err", err)
-	}
-	if msg.Accepted {
-		if err := a.store.CreateEntry(&Entry{
-			UserID:    userID,
-			CardUID:   &msg.Card,
-			Source:    msg.Type,
-			CreatedAt: at,
-		}); err != nil {
-			a.logger.Error("log reported entry", "err", err)
-		}
-	}
-	a.logger.Info("controller decision reported", "type", msg.Type, "accepted", msg.Accepted, "at", at)
+	a.reported.Add(event)
 }
 
 // handlePairingRead assigns the first scanned card to the pairing user.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +41,15 @@ func TestReportedEntriesAreLogged(t *testing.T) {
 		// not attribute the opening to its owner.
 		{name: "manual", payload: `{"type":"manual","card":"aa:bb:cc:dd:00:00:00:00","accepted":true,"timestamp":1772366400.5}`,
 			source: EntryManual, wantEntry: true, wantNoUID: true},
+		// The firmware sends accepted as a string and a zero card for the button.
+		{name: "firmware offline accepted", payload: `{"type":"offline","card":"AA:BB:CC:DD:00:00:00:00","accepted":"true","timestamp":1772366400.500000}`,
+			source: EntryOffline, email: owner, wantRead: true, wantAccepted: true, wantEntry: true},
+		{name: "firmware timeout rejected", payload: `{"type":"timeout","card":"AA:BB:CC:DD:00:00:00:00","accepted":"false","timestamp":1772366400.500000}`,
+			source: EntryTimeout, email: owner, wantRead: true},
+		{name: "firmware manual", payload: `{"type":"manual","card":"00:00:00:00:00:00:00:00","accepted":"true","timestamp":1772366400.500000}`,
+			source: EntryManual, wantEntry: true, wantNoUID: true},
+		{name: "manual with a card of another type", payload: `{"type":"manual","card":123,"accepted":true,"timestamp":1772366400.5}`,
+			source: EntryManual, wantEntry: true, wantNoUID: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -77,14 +87,87 @@ func TestReportedEntriesAreLogged(t *testing.T) {
 	}
 }
 
-func TestReportedEntryWithoutTimestampUsesReceiveTime(t *testing.T) {
+func TestReportedEntryWithoutUsableTimestampUsesReceiveTime(t *testing.T) {
+	future := strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
+	for _, timestamp := range []string{"0", "-1", "37.2", "1772366400500", "1e300", future} {
+		t.Run(timestamp, func(t *testing.T) {
+			f := newAccessFixture(t)
+			before := time.Now().UTC()
+			f.sendEntry(t, `{"type":"manual","accepted":true,"timestamp":`+timestamp+`}`)
+			waitForCondition(t, func() bool {
+				entries, _, _ := f.store.ListEntries(logFilter{}, 10, 0)
+				return len(entries) == 1 && !entries[0].CreatedAt.Before(before) && !entries[0].CreatedAt.After(time.Now())
+			})
+		})
+	}
+}
+
+func TestRepeatedReportIsLoggedOnce(t *testing.T) {
 	f := newAccessFixture(t)
-	before := time.Now().UTC()
-	f.sendEntry(t, `{"type":"manual","accepted":true,"timestamp":0}`)
-	waitForCondition(t, func() bool {
-		entries, _, _ := f.store.ListEntries(logFilter{}, 10, 0)
-		return len(entries) == 1 && !entries[0].CreatedAt.Before(before) && !entries[0].CreatedAt.After(time.Now())
-	})
+	for range 2 {
+		for _, payload := range []string{
+			`{"type":"offline","card":"aa:bb","accepted":true,"timestamp":1772366400.5}`,
+			`{"type":"offline","card":"cc:dd","accepted":true,"timestamp":1772366400.5}`,
+			`{"type":"offline","card":"aa:bb","accepted":true,"timestamp":1772366401.5}`,
+			`{"type":"manual","accepted":true,"timestamp":1772366400.5}`,
+			// Without a time of their own, these may be different openings.
+			`{"type":"manual","accepted":true,"timestamp":0}`,
+		} {
+			f.sendEntry(t, payload)
+		}
+	}
+	f.access.Close()
+
+	_, entries, err := f.store.ListEntries(logFilter{}, 10, 0)
+	_, reads, readErr := f.store.ListCardReads(logFilter{}, 10, 0)
+	if err != nil || readErr != nil || entries != 6 || reads != 3 {
+		t.Errorf("entries = %d (%v), card reads = %d (%v); want 6 and 3", entries, err, reads, readErr)
+	}
+}
+
+func TestCloseSavesQueuedReports(t *testing.T) {
+	f := newAccessFixture(t)
+	const count = eventBatchSize*2 + 10
+	for range count {
+		f.sendEntry(t, `{"type":"manual","accepted":true,"timestamp":0}`)
+	}
+	f.access.Close()
+	f.sendEntry(t, `{"type":"manual","accepted":true,"timestamp":0}`) // still running when the broker closed
+
+	if _, entries, err := f.store.ListEntries(logFilter{}, 10, 0); err != nil || entries != count+1 {
+		t.Errorf("entries = %d (%v), want %d", entries, err, count+1)
+	}
+}
+
+// A failed save must not leave half of an event behind, lose it, or hold up
+// card reads.
+func TestReportedEntryIsRetriedAsAWhole(t *testing.T) {
+	f := newAccessFixture(t)
+	exec := func(statement string) {
+		t.Helper()
+		if err := f.store.db.Exec(statement).Error; err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	exec("CREATE TRIGGER fail BEFORE INSERT ON entries BEGIN SELECT RAISE(ABORT, 'test'); END")
+	f.sendEntry(t, `{"type":"offline","card":"aa:bb","accepted":true,"timestamp":1772366400}`)
+
+	f.sendCardRead(t, `{"cards":[{"cardID":"11:22"}],"id":7,"timestamp":0}`)
+	if got := waitFor(t, f.door); got != "deny 7" {
+		t.Fatalf("doorControl = %q, want %q", got, "deny 7")
+	}
+	time.Sleep(200 * time.Millisecond) // let the first attempt fail
+	if _, reads, err := f.store.ListCardReads(logFilter{}, 10, 0); err != nil || reads != 1 {
+		t.Fatalf("card reads = %d (%v), want only the server's own", reads, err)
+	}
+
+	exec("DROP TRIGGER fail")
+	f.access.Close() // skips the rest of the retry delay
+	_, entries, err := f.store.ListEntries(logFilter{}, 10, 0)
+	_, reads, readErr := f.store.ListCardReads(logFilter{}, 10, 0)
+	if err != nil || readErr != nil || entries != 1 || reads != 2 {
+		t.Errorf("entries = %d (%v), card reads = %d (%v); want 1 and 2", entries, err, reads, readErr)
+	}
 }
 
 func TestInvalidReportedEntriesAreSkipped(t *testing.T) {
@@ -95,8 +178,9 @@ func TestInvalidReportedEntriesAreSkipped(t *testing.T) {
 		`{"type":"remote","card":"aa:bb","accepted":true,"timestamp":0}`,
 		`{"card":"aa:bb","accepted":true,"timestamp":0}`,
 		`{"type":"offline","accepted":true,"timestamp":0}`,
-		`{"type":"manual","accepted":true,"timestamp":-1}`,
-		`{"type":"manual","accepted":true,"timestamp":1e300}`,
+		`{"type":"offline","card":123,"accepted":true,"timestamp":0}`,
+		`{"type":"offline","card":"aa:bb","timestamp":0}`,
+		`{"type":"offline","card":"aa:bb","accepted":"maybe","timestamp":0}`,
 	} {
 		f.sendEntry(t, payload)
 	}

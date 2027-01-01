@@ -186,9 +186,10 @@ cards is set in the [card settings](#card-permissions-and-limit).
 ## Access logs and CSV export
 
 The admin page has two logs: the **entry log** lists authorized entries, remote
-open requests, and openings with the physical button, and **card reads** lists every card presented to the
-reader. Both can be filtered by person and by date and time, and card reads also
-by result. Filters combine, and they stay in effect while paging.
+open requests, and openings with the physical button, and **card reads** lists
+every card presented to the reader. Both can be filtered by person and by date
+and time, and card reads also by result. Filters combine, and they stay in
+effect while paging.
 
 Both logs show the **source** of each event:
 
@@ -199,7 +200,10 @@ Both logs show the **source** of each event:
 | Timeout | The controller decided from its own card list because the server did not answer in time |
 | Manual | The door was opened with the physical button; entry log only, never linked to a person |
 
-Events reported by the controller are logged at the time they happened. A card
+Events reported by the controller are logged at the time they happened, or at the
+time of receipt if the controller sends no time or an implausible one: before
+2024, or more than 5 minutes ahead of the server. An event that is delivered
+twice with the same time is logged once. A card
 belongs to whoever it is paired to when the report arrives; if it has been
 unpaired since, the event is logged without a person. After a timeout, the server
 may also have logged its own late decision, so one scan can appear twice: once as
