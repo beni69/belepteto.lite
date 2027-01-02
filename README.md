@@ -131,7 +131,9 @@ protocol:
 - **Publishes** to `controller/{id}/doorControl` — plaintext `open <id>` or
   `deny <id>` for card reads (echoing the cardRead id), plain `ignore` for card
   reads while pairing, and plain `open` for authorized remote opens from the
-  web UI or the API.
+  web UI or the API. These commands have an MQTT message expiry of one second, so
+  the broker does not keep them for a controller that is offline. One that was
+  already sent can still arrive late if the connection stalls and recovers.
 - **Publishes** to `controller/{id}/command` — `alternativeColorOn` /
   `alternativeColorOff` to signal pairing mode on the reader.
 - **Publishes** to `controller/{id}/dbControl` — `get`, `add <uid>`, and
@@ -234,6 +236,8 @@ the visible page, newest first:
 | `card_uid_prefix` | First two characters of the card UID; empty for remote opens and the button |
 | `result` | `accepted` or `denied`; card reads only |
 | `source` | `server`, `offline`, `timeout`, or `manual` |
+| `api_client` | Entries only: name of the API client that opened the door for the person |
+| `api_client_id` | Entries only: ID of that API client; unlike the name, it is unique |
 
 Timestamps are always in UTC, regardless of the time zone used for filtering.
 Exports never contain full card UIDs, UID hashes, or session data. A value that

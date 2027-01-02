@@ -5,16 +5,26 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
 
 func (s *server) handleAPIUsers(w http.ResponseWriter, r *http.Request) {
-	query, ok := apiQuery(w, r, "search", "status", "role", "access", "page", "per_page")
+	query, ok := apiQuery(w, r, "search", "email", "status", "role", "access", "page", "per_page")
 	if !ok {
 		return
 	}
-	filter := userListFilter{Search: strings.TrimSpace(query.Get("search"))}
+	filter := userListFilter{
+		Search: strings.TrimSpace(query.Get("search")),
+		Email:  strings.TrimSpace(query.Get("email")),
+	}
+	// Ignoring an empty email would list everyone to a caller that expects one
+	// person.
+	if query.Has("email") && filter.Email == "" {
+		writeInvalidRequest(w, "email must not be empty")
+		return
+	}
 	for _, param := range []struct {
 		name   string
 		values []string // the first one is the default
@@ -348,4 +358,34 @@ func (s *server) handleAPIClientDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	s.logger.Info("API client revoked", "client", id, "by", principalFrom(r).user.ID)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) handleAPIUserDoorStatus(w http.ResponseWriter, r *http.Request) {
+	if id, ok := s.apiDoorUser(w, r); ok {
+		s.writeAPIDoorStatus(w, r, id)
+	}
+}
+
+func (s *server) handleAPIUserDoorOpen(w http.ResponseWriter, r *http.Request) {
+	client := principalFrom(r).client
+	if !limitAPI(w, s.clientLimiter, strconv.FormatUint(uint64(client.ID), 10)) {
+		return
+	}
+	if id, ok := s.apiDoorUser(w, r); ok {
+		s.openAPIDoor(w, r, id, client)
+	}
+}
+
+// apiDoorUser reads the user in the path, so that an unknown user is a 404 and
+// not merely someone without access.
+func (s *server) apiDoorUser(w http.ResponseWriter, r *http.Request) (uint, bool) {
+	id, ok := apiID(w, r, "id")
+	if !ok {
+		return 0, false
+	}
+	if _, err := s.store.UserByID(id); err != nil {
+		s.apiFail(w, r, err)
+		return 0, false
+	}
+	return id, true
 }

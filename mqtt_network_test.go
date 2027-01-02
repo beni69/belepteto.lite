@@ -72,3 +72,60 @@ func TestBrokerAcceptsNetworkClient(t *testing.T) {
 		t.Fatal("inline subscription did not receive the network publish")
 	}
 }
+
+// TestExpiringCommandIsNotDeliveredLate covers a controller with a persistent
+// session that is offline while the door is opened.
+func TestExpiringCommandIsNotDeliveredLate(t *testing.T) {
+	addr := fmt.Sprintf("127.0.0.1:%d", freePort(t))
+	b, err := NewBroker(slog.New(slog.NewTextHandler(io.Discard, nil)), addr)
+	if err != nil {
+		t.Fatalf("NewBroker: %v", err)
+	}
+	if err := b.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer b.Close()
+
+	const topic = "controller/1619/doorControl"
+	got := make(chan string, 4)
+	connect := func() paho.Client {
+		client := paho.NewClient(paho.NewClientOptions().
+			AddBroker("tcp://" + addr).
+			SetClientID("controller").
+			SetCleanSession(false).
+			SetDefaultPublishHandler(func(_ paho.Client, m paho.Message) { got <- string(m.Payload()) }))
+		if tok := client.Connect(); !tok.WaitTimeout(3*time.Second) || tok.Error() != nil {
+			t.Fatalf("connect: %v", tok.Error())
+		}
+		return client
+	}
+	client := connect()
+	if tok := client.Subscribe(topic, QoSExactlyOnce, nil); !tok.WaitTimeout(3*time.Second) || tok.Error() != nil {
+		t.Fatalf("subscribe: %v", tok.Error())
+	}
+	if err := b.PublishExpiring(topic, []byte(DoorOpen), QoSExactlyOnce, doorControlExpiry); err != nil {
+		t.Fatal(err)
+	}
+	if v := waitFor(t, got); v != DoorOpen {
+		t.Fatalf("online controller got %q", v)
+	}
+	client.Disconnect(100)
+
+	// The plain message shows that the session does survive the reconnect.
+	if err := b.PublishExpiring(topic, []byte(DoorOpen), QoSExactlyOnce, doorControlExpiry); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.PublishString(topic, "kept", QoSExactlyOnce); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(4 * time.Second)
+	defer connect().Disconnect(100)
+	if v := waitFor(t, got); v != "kept" {
+		t.Fatalf("after reconnect the controller got %q, want only the message without expiry", v)
+	}
+	select {
+	case v := <-got:
+		t.Fatalf("unexpected late command %q", v)
+	case <-time.After(300 * time.Millisecond):
+	}
+}

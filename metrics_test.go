@@ -299,13 +299,13 @@ func TestMetricsFromAccessEvents(t *testing.T) {
 	f.access.StartPairing(user.ID)
 	f.sendCardRead(t, `{"cards":[{"cardID":"11:22:33:44"}],"id":4}`)
 
-	if err := f.access.OpenDoorForUser(user.ID); err != nil {
+	if err := f.access.OpenDoorForUser(user.ID, nil); err != nil {
 		t.Fatalf("remote open: %v", err)
 	}
 	if err := f.store.SetUserActive(user.ID, false); err != nil {
 		t.Fatalf("deactivate user: %v", err)
 	}
-	if err := f.access.OpenDoorForUser(user.ID); err == nil {
+	if err := f.access.OpenDoorForUser(user.ID, nil); err == nil {
 		t.Fatal("remote open of an inactive user succeeded")
 	}
 

@@ -445,7 +445,8 @@ func (s *Store) ListUsersWithCards() ([]User, error) {
 }
 
 type userListFilter struct {
-	Search string
+	Search string // part of the email
+	Email  string // the whole email
 	Status string
 	Role   string
 	Access string
@@ -475,6 +476,9 @@ func (s *Store) filteredUsers(filter userListFilter) *gorm.DB {
 	if filter.Search != "" {
 		// Not LIKE, which would treat _ and % in an email as wildcards.
 		q = q.Where("INSTR(LOWER(email), ?) > 0", strings.ToLower(filter.Search))
+	}
+	if filter.Email != "" {
+		q = q.Where("LOWER(email) = ?", normalizeEmail(filter.Email))
 	}
 	switch filter.Status {
 	case "active":
@@ -740,6 +744,8 @@ type EntryView struct {
 	Email         string // empty if the person is not known
 	CardUIDPrefix *string
 	Source        string
+	APIClientID   *uint   // set if an API client opened the door for the user
+	APIClient     *string // the client's name, set with APIClientID
 	CreatedAt     time.Time
 }
 
@@ -800,7 +806,7 @@ func scanCardReads(q *gorm.DB) ([]CardReadView, error) {
 func scanEntries(q *gorm.DB) ([]EntryView, error) {
 	var views []EntryView
 	err := q.
-		Select("entries.id AS id, entries.user_id AS user_id, entries.card_uid_prefix AS card_uid_prefix, entries.source AS source, entries.created_at AS created_at, users.email AS email").
+		Select("entries.id AS id, entries.user_id AS user_id, entries.card_uid_prefix AS card_uid_prefix, entries.source AS source, entries.api_client_id AS api_client_id, entries.api_client AS api_client, entries.created_at AS created_at, users.email AS email").
 		Joins("LEFT JOIN users ON users.id = entries.user_id").
 		Scan(&views).Error
 	return views, err
