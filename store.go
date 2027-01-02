@@ -898,27 +898,34 @@ func (s *Store) CreateEntry(e *Entry) error {
 }
 
 // SaveReportedEvents logs events that the controller handled on its own. Either
-// all of them are saved or none.
-func (s *Store) SaveReportedEvents(events []ReportedEvent) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+// all of them are saved or none. It skips events that are already in the log,
+// because MQTT may deliver a message again, and returns the others.
+func (s *Store) SaveReportedEvents(events []ReportedEvent) ([]ReportedEvent, error) {
+	var saved []ReportedEvent
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		txStore := &Store{db: tx}
 		for _, event := range events {
-			if err := (&Store{db: tx}).saveReportedEvent(event); err != nil {
+			if event.ControllerTime {
+				if known, err := txStore.reportedEventSaved(event); err != nil {
+					return err
+				} else if known {
+					continue
+				}
+			}
+			if err := txStore.saveReportedEvent(event); err != nil {
 				return err
 			}
+			saved = append(saved, event)
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	return saved, nil
 }
 
 func (s *Store) saveReportedEvent(event ReportedEvent) error {
-	// MQTT may deliver a message again after a connection problem.
-	if event.ControllerTime {
-		saved, err := s.reportedEventSaved(event)
-		if err != nil || saved {
-			return err
-		}
-	}
-
 	if event.Type == EntryManual {
 		return s.CreateEntry(&Entry{Source: event.Type, CreatedAt: event.At})
 	}

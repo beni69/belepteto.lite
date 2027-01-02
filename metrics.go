@@ -308,8 +308,9 @@ type controllerCollector struct {
 	heartbeat   HeartbeatMsg
 	heartbeatAt time.Time
 	doorOpen    *bool
+	doorOpenAt  time.Time
 
-	up, lastHeartbeat, uptime, ram, temperature, voltage, externalPower,
+	up, lastHeartbeat, uptime, freeRAM, temperature, voltage, externalPower,
 	systemCurrent, doorCurrent, wifiSignal, readerConnected, maintenance,
 	info, door *prometheus.Desc
 }
@@ -323,7 +324,7 @@ func newControllerCollector(labels prometheus.Labels) *controllerCollector {
 		up:              desc("controller_up", "Whether the controller sent a heartbeat in the last 60 seconds."),
 		lastHeartbeat:   desc("controller_last_heartbeat_timestamp_seconds", "Unix time at which the last heartbeat was received."),
 		uptime:          desc("controller_uptime_seconds", "Time since the controller booted."),
-		ram:             desc("controller_ram_bytes", "RAM as reported by the controller.", "stat"),
+		freeRAM:         desc("controller_free_ram_bytes", "Free RAM of the controller. min is the lowest since it booted.", "stat"),
 		temperature:     desc("controller_temperature_celsius", "Temperature of the controller."),
 		voltage:         desc("controller_voltage_volts", "Supply voltages. poe is 0 without PoE.", "rail"),
 		externalPower:   desc("controller_external_power_ok", "Whether the external 12 V connector has power."),
@@ -341,19 +342,32 @@ func newControllerCollector(labels prometheus.Labels) *controllerCollector {
 func (c *controllerCollector) heartbeatReceived(msg HeartbeatMsg) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	now := c.now()
+
+	// The controller only reports door changes, and those during an outage or a
+	// reboot can be lost. Forget the state from before, but keep one that
+	// arrived just ahead of the first heartbeat.
+	doorAge := now.Sub(c.doorOpenAt)
+	outage := now.Sub(c.heartbeatAt) > heartbeatTimeout && doorAge > heartbeatTimeout
+	rebooted := msg.Uptime != nil && doorAge.Seconds() > *msg.Uptime
+	if outage || rebooted {
+		c.doorOpen = nil
+	}
+
 	c.heartbeat = msg
-	c.heartbeatAt = c.now()
+	c.heartbeatAt = now
 }
 
 func (c *controllerCollector) doorStateReceived(open bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.doorOpen = &open
+	c.doorOpenAt = c.now()
 }
 
 func (c *controllerCollector) Describe(ch chan<- *prometheus.Desc) {
 	for _, d := range []*prometheus.Desc{
-		c.up, c.lastHeartbeat, c.uptime, c.ram, c.temperature, c.voltage, c.externalPower,
+		c.up, c.lastHeartbeat, c.uptime, c.freeRAM, c.temperature, c.voltage, c.externalPower,
 		c.systemCurrent, c.doorCurrent, c.wifiSignal, c.readerConnected, c.maintenance,
 		c.info, c.door,
 	} {
@@ -391,9 +405,12 @@ func (c *controllerCollector) Collect(ch chan<- prometheus.Metric) {
 
 	flag(c.door, doorOpen)
 	number(c.uptime, hb.Uptime)
-	number(c.ram, hb.RAM.Current, "current")
-	number(c.ram, hb.RAM.Minimum, "min")
-	number(c.temperature, hb.Temperature)
+	number(c.freeRAM, hb.RAM.Current, "current")
+	number(c.freeRAM, hb.RAM.Minimum, "min")
+	// The firmware sends absolute zero if it cannot read the sensor.
+	if hb.Temperature != nil && *hb.Temperature > -273 {
+		gauge(c.temperature, *hb.Temperature)
+	}
 	number(c.voltage, hb.Voltages.V12, "12v")
 	number(c.voltage, hb.Voltages.V5, "5v")
 	number(c.voltage, hb.Voltages.PoE, "poe")
@@ -402,8 +419,9 @@ func (c *controllerCollector) Collect(ch chan<- prometheus.Metric) {
 	number(c.doorCurrent, hb.Currents.Door, "current")
 	number(c.doorCurrent, hb.Currents.DoorMin, "min")
 	number(c.doorCurrent, hb.Currents.DoorMax, "max")
-	if hb.Connection.Type == "wifi" {
-		number(c.wifiSignal, hb.Connection.WifiStrength)
+	// The firmware sends 0 if it cannot read the signal strength.
+	if rssi := hb.Connection.WifiStrength; hb.Connection.Type == "wifi" && rssi != nil && *rssi != 0 {
+		gauge(c.wifiSignal, *rssi)
 	}
 	for i, connected := range hb.Readers[:min(len(hb.Readers), maxReaders)] {
 		gauge(c.readerConnected, boolValue(connected), strconv.Itoa(i+1))

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -103,8 +104,8 @@ func TestMetricsFromSpecHeartbeat(t *testing.T) {
 	wantSeries(t, scrape(t, m), map[string]string{
 		`belepteto_controller_up{controller="TEST"}`:                                  "1",
 		`belepteto_controller_uptime_seconds{controller="TEST"}`:                      "1.2214343244213232e+10",
-		`belepteto_controller_ram_bytes{controller="TEST",stat="current"}`:            "120742",
-		`belepteto_controller_ram_bytes{controller="TEST",stat="min"}`:                "80242",
+		`belepteto_controller_free_ram_bytes{controller="TEST",stat="current"}`:       "120742",
+		`belepteto_controller_free_ram_bytes{controller="TEST",stat="min"}`:           "80242",
 		`belepteto_controller_temperature_celsius{controller="TEST"}`:                 "24",
 		`belepteto_controller_voltage_volts{controller="TEST",rail="12v"}`:            "12.03",
 		`belepteto_controller_voltage_volts{controller="TEST",rail="5v"}`:             "4.98",
@@ -190,6 +191,49 @@ func TestMetricsControllerOffline(t *testing.T) {
 		"belepteto_controller_reader_connected", "belepteto_controller_info", "belepteto_door_open")
 }
 
+// The controller does not report door changes that it missed or could not send.
+func TestMetricsForgetOldDoorState(t *testing.T) {
+	heartbeat := func(uptime int) string { return fmt.Sprintf(`{"uptime":%d}`, uptime) }
+	const open = `{"open":true,"expected":true,"timestamp":0}`
+	for _, tt := range []struct {
+		name string
+		// The door state arrives at the first heartbeat, or doorAfter later.
+		doorAfter, gap time.Duration
+		uptime         int // in the second heartbeat
+		want           string
+	}{
+		{"online", 0, 5 * time.Second, 1005, "1"},
+		{"short gap", 0, heartbeatTimeout, 1060, "1"},
+		{"outage", 0, 5 * time.Hour, 19000, ""},
+		{"reported after an outage", 5*time.Hour - time.Second, 5 * time.Hour, 19000, "1"},
+		{"quick reboot", 0, 30 * time.Second, 10, ""},
+		{"reported after a reboot", 28 * time.Second, 30 * time.Second, 10, "1"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m, broker, topics := newTestMetrics(t)
+			start := time.Unix(1_800_000_000, 0)
+			now := start
+			m.controller.now = func() time.Time { return now }
+
+			publish(t, broker, topics.Heartbeat(), heartbeat(1000))
+			now = start.Add(tt.doorAfter)
+			publish(t, broker, topics.DoorState(), open)
+			now = start.Add(tt.gap)
+			publish(t, broker, topics.Heartbeat(), heartbeat(tt.uptime))
+			if got := scrape(t, m)[`belepteto_door_open{controller="TEST"}`]; got != tt.want {
+				t.Errorf("door_open = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// The firmware sends these values if it cannot read a sensor.
+func TestMetricsFromFailedSensors(t *testing.T) {
+	m, broker, topics := newTestMetrics(t)
+	publish(t, broker, topics.Heartbeat(), `{"temperature":-273.1,"connection":{"type":"wifi","wifiStrength":0}}`)
+	wantNoSeries(t, scrape(t, m), "belepteto_controller_temperature_celsius", "belepteto_controller_wifi_signal_dbm")
+}
+
 func TestMetricsFromDoorMessages(t *testing.T) {
 	m, broker, topics := newTestMetrics(t)
 	publish(t, broker, topics.Heartbeat(), recordedHeartbeat)
@@ -269,6 +313,11 @@ func TestMetricsFromAccessEvents(t *testing.T) {
 	f.sendEntry(t, `{"type":"timeout","card":"aa:bb","accepted":false}`)
 	f.sendEntry(t, `{"type":"manual","accepted":true}`)
 	f.sendEntry(t, `{"type":"made-up","accepted":true}`)
+	// The same event delivered twice, as the firmware sends it.
+	for range 2 {
+		f.sendEntry(t, `{"type":"timeout","card":"AA:BB:CC:DD:00:00:00:00","accepted":"true","timestamp":1772366400.500000}`)
+	}
+	f.access.Close() // events are saved and counted in the background
 
 	got := scrape(t, f.metrics)
 	event := func(source, result string) string {
@@ -281,12 +330,12 @@ func TestMetricsFromAccessEvents(t *testing.T) {
 		event("remote", "denied"):                        "1",
 		event("offline", "accepted"):                     "1",
 		event("offline", "denied"):                       "0",
-		event("timeout", "accepted"):                     "0",
+		event("timeout", "accepted"):                     "1",
 		event("timeout", "denied"):                       "1",
 		event("manual", "accepted"):                      "1",
 		`mqtt_messages_received_total{topic="cardRead"}`: "5",
 		`mqtt_validation_errors_total{topic="cardRead"}`: "2",
-		`mqtt_messages_received_total{topic="entries"}`:  "4",
+		`mqtt_messages_received_total{topic="entries"}`:  "6",
 		`mqtt_validation_errors_total{topic="entries"}`:  "1",
 		`mqtt_cardread_roundtrip_seconds_count`:          "2",
 	})

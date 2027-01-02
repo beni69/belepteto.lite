@@ -128,7 +128,7 @@ func (a *AccessService) OpenDoorForUser(userID uint) error {
 // before the broker starts: messages that arrive without a subscription are
 // acknowledged to the controller and lost.
 func (a *AccessService) Start() error {
-	a.reported = newEventRecorder(a.store, a.logger)
+	a.reported = newEventRecorder(a.store, a.logger, a.metrics)
 	if err := a.broker.Subscribe(a.topics.CardRead(), a.metrics.Counted(topicCardRead, a.onCardRead)); err != nil {
 		return err
 	}
@@ -383,7 +383,6 @@ func (a *AccessService) onEntry(_ string, payload []byte) {
 		a.logger.Error("invalid entries message", "err", err)
 		return
 	}
-	a.metrics.AccessEvent(msg.Type, msg.Accepted)
 	event := ReportedEvent{Type: msg.Type, Card: msg.Card, Accepted: msg.Accepted, At: received}
 	if PlausibleEventTime(msg.Timestamp, received) {
 		event.At = EventTime(msg.Timestamp, received)

@@ -33,7 +33,7 @@ Prometheus keeps data for 15 days by default. Set
 | `belepteto_controller_up` | 1 if the controller sent a heartbeat in the last 60 seconds |
 | `belepteto_controller_last_heartbeat_timestamp_seconds` | When the last heartbeat arrived |
 | `belepteto_controller_uptime_seconds` | Time since the controller booted |
-| `belepteto_controller_ram_bytes{stat}` | RAM as reported: `current`, `min` |
+| `belepteto_controller_free_ram_bytes{stat}` | Free RAM: `current`, and `min` since the controller booted |
 | `belepteto_controller_temperature_celsius` | Temperature |
 | `belepteto_controller_voltage_volts{rail}` | `12v`, `5v`, `poe`; PoE is 0 on a 12 V supply |
 | `belepteto_controller_external_power_ok` | Whether the external 12 V connector has power |
@@ -64,9 +64,11 @@ card UIDs.
 - **Offline controller:** when `belepteto_controller_up` is 0, the values from
   the heartbeat and `belepteto_door_open` are absent, so that old readings do not
   look current.
-- **Missing values:** a value that the firmware does not send is absent, not 0.
-- **Door state:** the controller only reports changes, so after a server restart
-  `belepteto_door_open` is absent until the door moves.
+- **Missing values:** a value that the firmware does not send or could not
+  measure is absent, not 0.
+- **Door state:** the controller only reports changes, so `belepteto_door_open` is
+  absent until the door moves after a server restart, a controller reboot, or more
+  than 60 seconds without a heartbeat.
 - **Access sources:** `server` and `remote` are decisions of this server for cards
   and the web UI. `offline`, `timeout`, and `manual` are
   [reported by the controller](../README.md#access-logs-and-csv-export). Do not add them up:

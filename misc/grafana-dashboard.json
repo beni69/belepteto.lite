@@ -661,7 +661,7 @@
     },
     {
       "type": "timeseries",
-      "title": "RAM",
+      "title": "Free RAM",
       "description": "",
       "fieldConfig": {
         "defaults": {
@@ -693,7 +693,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "belepteto_controller_ram_bytes{controller=~\"$controller\"}",
+          "expr": "belepteto_controller_free_ram_bytes{controller=~\"$controller\"}",
           "legendFormat": "{{controller}} {{stat}}",
           "editorMode": "code",
           "range": true
