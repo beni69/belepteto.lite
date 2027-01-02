@@ -62,6 +62,7 @@ All configuration is via environment variables:
 | `BELEPTETO_ADMIN_EMAIL` | `admin@example.com` | Email for the seeded admin |
 | `BELEPTETO_ADMIN_PASSWORD` | _(random)_ | Password for the seeded admin; random if unset |
 | `BELEPTETO_ADVANCED_MODE` | `false` | Set to `true` to switch permanently to [advanced mode](#simple-and-advanced-mode) |
+| `BELEPTETO_METRICS_TOKEN` | _(disabled)_ | Bearer token required to read the [Prometheus metrics](#metrics) |
 | `EXTERNAL_API_ACCESS_TOKEN` | _(disabled)_ | Bearer token required by the external access API (advanced mode only) |
 | `ISSUER_URL` | _(unset)_ | OIDC issuer URL; may be used instead of `WELL_KNOWN_URL` |
 | `WELL_KNOWN_URL` | _(unset)_ | Explicit OIDC discovery document URL; may be used instead of `ISSUER_URL` |
@@ -121,6 +122,8 @@ protocol:
 - **Subscribes** to `controller/{id}/entries` — card decisions the controller
   made without the server, and openings with the physical button. The controller
   reports them once the server is available again.
+- **Subscribes** to `controller/{id}/heartbeat`, `doorState`, `doorCurrent`, and
+  `syslog` — used only for the [metrics](#metrics).
 - **Publishes** to `controller/{id}/doorControl` — plaintext `open <id>`,
   `deny <id>`, or `ignore <id>` for card reads (echoing the cardRead id), plus
   plain `open` for authorized remote opens from the signed-in web UI.
@@ -231,6 +234,13 @@ Timestamps are always in UTC, regardless of the time zone used for filtering.
 Exports never contain full card UIDs, UID hashes, or session data. A value that
 starts with `=`, `+`, `-`, or `@` gets a leading `'` so that spreadsheet programs
 do not run it as a formula.
+
+## Metrics
+
+`GET /metrics` serves the controller's health, door activity, and message
+handling to Prometheus. It is turned off until `BELEPTETO_METRICS_TOKEN` is set.
+[docs/metrics.md](docs/metrics.md) describes the setup, every metric, a Grafana
+dashboard, and example alerts.
 
 ## Time-limited entry
 

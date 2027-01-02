@@ -39,12 +39,13 @@ func newTestServices(t *testing.T, store *Store) testServices {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	b := newTestBroker(t)
 	topics := NewControllerTopics("TEST")
-	access := NewAccessService(store, b, topics, logger)
+	metrics := NewMetrics("TEST", logger)
+	access := NewAccessService(store, b, topics, logger, metrics)
 	if err := access.Start(); err != nil {
 		t.Fatalf("access.Start: %v", err)
 	}
 	t.Cleanup(access.Close)
-	dbsync := NewDBSync(store, b, topics, logger)
+	dbsync := NewDBSync(store, b, topics, logger, metrics)
 	if err := dbsync.Start(); err != nil {
 		t.Fatalf("dbsync.Start: %v", err)
 	}

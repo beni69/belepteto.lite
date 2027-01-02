@@ -28,6 +28,7 @@ func (c ControllerTopics) Entries() string     { return c.base() + "/entries" }
 func (c ControllerTopics) Heartbeat() string   { return c.base() + "/heartbeat" }
 func (c ControllerTopics) Syslog() string      { return c.base() + "/syslog" }
 func (c ControllerTopics) DoorState() string   { return c.base() + "/doorState" }
+func (c ControllerTopics) DoorCurrent() string { return c.base() + "/doorCurrent" }
 
 // BackendHealthcheck is a fixed topic, not under controller/{id}.
 const BackendHealthcheck = "backend/healthcheck"
@@ -145,11 +146,60 @@ type SyslogMsg struct {
 	Timestamp float64 `json:"timestamp"`
 }
 
-// DoorStateMsg reports door open/closed transitions.
+// DoorStateMsg reports door open/closed transitions. Expected is nil if the
+// firmware does not send it.
 type DoorStateMsg struct {
-	Open      bool    `json:"open"`
-	Expected  bool    `json:"expected"`
+	Open      *bool   `json:"open"`
+	Expected  *bool   `json:"expected"`
 	Timestamp float64 `json:"timestamp"`
+}
+
+// DoorCurrentMsg reports the lock current measured during an opening. Only
+// controllers whose lock is powered to open send it.
+type DoorCurrentMsg struct {
+	Currents  DoorCurrents `json:"currents"`
+	Timestamp float64      `json:"timestamp"`
+}
+
+// DoorCurrents are in amperes. Door is the average during the opening in a
+// DoorCurrentMsg.
+type DoorCurrents struct {
+	Door    *float64 `json:"doorCurrent"`
+	DoorMin *float64 `json:"doorMin"`
+	DoorMax *float64 `json:"doorMax"`
+	System  *float64 `json:"system"` // always 0 in a DoorCurrentMsg
+}
+
+// HeartbeatMsg is the periodic diagnostic report. Values are pointers because
+// the fields differ between firmware versions, and a missing one must not look
+// like 0. Fields that the server does not use are left out.
+type HeartbeatMsg struct {
+	Uptime *float64 `json:"uptime"` // seconds
+	RAM    struct {
+		Current *float64 `json:"current"` // bytes
+		Minimum *float64 `json:"minimum"` // bytes
+	} `json:"ram"`
+	Temperature *float64 `json:"temperature"` // °C
+	Voltages    struct {
+		V12          *float64 `json:"12v"`
+		V5           *float64 `json:"5v"`
+		PoE          *float64 `json:"poe"`
+		External12OK *bool    `json:"external12ok"`
+	} `json:"voltages"`
+	Currents   DoorCurrents `json:"currents"`
+	Connection struct {
+		Type         string   `json:"type"`         // wifi/ethernet
+		WifiStrength *float64 `json:"wifiStrength"` // dBm, 0 on ethernet
+	} `json:"connection"`
+	Readers         []bool `json:"readers"`
+	MaintenanceMode *bool  `json:"maintenanceMode"`
+	Version         struct {
+		App      string `json:"app"`
+		MAC      string `json:"mac"`
+		IDF      string `json:"idf"`
+		Git      string `json:"git"`
+		BoardRev string `json:"boardRev"`
+	} `json:"version"`
 }
 
 // --- Outbound commands (server -> controller) ---

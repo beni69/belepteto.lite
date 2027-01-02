@@ -37,7 +37,7 @@ func newDBSyncFixture(t *testing.T) *dbSyncFixture {
 	if err := broker.Subscribe(topics.DBControl(), func(_ string, p []byte) { f.ctl <- string(p) }); err != nil {
 		t.Fatalf("subscribe dbControl: %v", err)
 	}
-	f.dbsync = NewDBSync(store, broker, topics, logger)
+	f.dbsync = NewDBSync(store, broker, topics, logger, NewMetrics("TEST", logger))
 	if err := f.dbsync.Start(); err != nil {
 		t.Fatalf("dbsync.Start: %v", err)
 	}
@@ -482,7 +482,7 @@ func TestControllerSubscribeTriggersReconcile(t *testing.T) {
 	if err := broker.Subscribe(topics.DBControl(), func(_ string, p []byte) { sent <- string(p) }); err != nil {
 		t.Fatalf("subscribe dbControl: %v", err)
 	}
-	dbsync := NewDBSync(newTestStore(t), broker, topics, logger)
+	dbsync := NewDBSync(newTestStore(t), broker, topics, logger, NewMetrics("TEST", logger))
 	dbsync.subscribeDelay = 100 * time.Millisecond
 	if err := dbsync.Start(); err != nil {
 		t.Fatalf("dbsync.Start: %v", err)

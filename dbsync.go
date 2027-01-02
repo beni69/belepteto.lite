@@ -39,6 +39,8 @@ type DBSync struct {
 	topics ControllerTopics
 	logger *slog.Logger
 
+	metrics *Metrics
+
 	mu         sync.Mutex
 	assemblies map[uint64]*dbPushAssembly
 
@@ -60,12 +62,13 @@ type dbPushAssembly struct {
 	started  time.Time
 }
 
-func NewDBSync(store *Store, broker *Broker, topics ControllerTopics, logger *slog.Logger) *DBSync {
+func NewDBSync(store *Store, broker *Broker, topics ControllerTopics, logger *slog.Logger, metrics *Metrics) *DBSync {
 	return &DBSync{
 		store:          store,
 		broker:         broker,
 		topics:         topics,
 		logger:         logger.With("component", "dbsync"),
+		metrics:        metrics,
 		assemblies:     make(map[uint64]*dbPushAssembly),
 		subscribeDelay: dbSyncSubscribeDelay,
 		stop:           make(chan struct{}),
@@ -75,7 +78,7 @@ func NewDBSync(store *Store, broker *Broker, topics ControllerTopics, logger *sl
 // Start subscribes to dbPush, watches for the controller subscribing to
 // dbControl, requests an initial reconcile, and starts the daily schedule.
 func (d *DBSync) Start() error {
-	if err := d.broker.Subscribe(d.topics.DBPush(), d.onDBPush); err != nil {
+	if err := d.broker.Subscribe(d.topics.DBPush(), d.metrics.Counted(topicDBPush, d.onDBPush)); err != nil {
 		return err
 	}
 	d.broker.OnClientSubscribed(d.onClientSubscribed)
@@ -205,11 +208,13 @@ func (d *DBSync) publish(cmd string) {
 func (d *DBSync) onDBPush(_ string, payload []byte) {
 	var msg DBPushMsg
 	if err := json.Unmarshal(payload, &msg); err != nil {
+		d.metrics.InvalidMessage(topicDBPush)
 		d.logger.Error("parse dbPush", "err", err)
 		return
 	}
 	if msg.SegmentCount <= 0 || msg.SegmentCount > maxDBPushSegments ||
 		msg.SegmentIndex < 0 || msg.SegmentIndex >= msg.SegmentCount {
+		d.metrics.InvalidMessage(topicDBPush)
 		d.logger.Warn("dbPush with invalid segment", "id", msg.ID,
 			"segmentIndex", msg.SegmentIndex, "segmentCount", msg.SegmentCount)
 		return

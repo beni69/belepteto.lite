@@ -21,7 +21,7 @@ func simpleModeTestServer(t *testing.T) (*httptest.Server, *Store, testServices)
 	}
 	store := newTestStore(t)
 	svc := newTestServices(t, store)
-	srv := httptest.NewServer(newRouter(logger, tmpl, store, svc.access, svc.dbsync, "token", nil, false))
+	srv := httptest.NewServer(newRouter(logger, tmpl, store, svc.access, svc.dbsync, "token", nil, false, nil))
 	t.Cleanup(srv.Close)
 	return srv, store, svc
 }

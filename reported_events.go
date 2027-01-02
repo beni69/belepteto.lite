@@ -32,8 +32,9 @@ var eventRetryDelays = []time.Duration{time.Second, 5 * time.Second, 15 * time.S
 // backlog short: the broker has already acknowledged them, so the controller
 // will not send them again.
 type eventRecorder struct {
-	store  *Store
-	logger *slog.Logger
+	store   *Store
+	logger  *slog.Logger
+	metrics *Metrics
 
 	// mu lets Close wait for running Add calls before it closes the queue.
 	mu     sync.RWMutex
@@ -43,13 +44,14 @@ type eventRecorder struct {
 	done   chan struct{}
 }
 
-func newEventRecorder(store *Store, logger *slog.Logger) *eventRecorder {
+func newEventRecorder(store *Store, logger *slog.Logger, metrics *Metrics) *eventRecorder {
 	r := &eventRecorder{
-		store:  store,
-		logger: logger,
-		queue:  make(chan ReportedEvent, eventQueueSize),
-		stop:   make(chan struct{}),
-		done:   make(chan struct{}),
+		store:   store,
+		logger:  logger,
+		metrics: metrics,
+		queue:   make(chan ReportedEvent, eventQueueSize),
+		stop:    make(chan struct{}),
+		done:    make(chan struct{}),
 	}
 	go r.run()
 	return r
@@ -93,15 +95,21 @@ func (r *eventRecorder) run() {
 }
 
 // save stores a batch as a whole, retrying if the database is not available. If
-// that fails, it logs what is needed to add the events by hand.
+// that fails, it logs what is needed to add the events by hand. Every event is
+// counted in the metrics, except for one that was reported before.
 func (r *eventRecorder) save(batch []ReportedEvent) {
 	for attempt := 0; ; attempt++ {
-		err := r.store.SaveReportedEvents(batch)
+		saved, err := r.store.SaveReportedEvents(batch)
 		if err == nil {
-			break
+			for _, e := range saved {
+				r.metrics.AccessEvent(e.Type, e.Accepted)
+				r.logger.Info("event reported by controller", "type", e.Type, "accepted", e.Accepted, "at", e.At)
+			}
+			return
 		}
 		if attempt == len(eventRetryDelays) {
 			for _, e := range batch {
+				r.metrics.AccessEvent(e.Type, e.Accepted)
 				r.logger.Error("reported event lost", "type", e.Type, "at", e.At,
 					"accepted", e.Accepted, "uid_prefix", cardUIDPrefix(e.Card), "err", err)
 			}
@@ -112,8 +120,5 @@ func (r *eventRecorder) save(batch []ReportedEvent) {
 		case <-time.After(eventRetryDelays[attempt]):
 		case <-r.stop:
 		}
-	}
-	for _, e := range batch {
-		r.logger.Info("event reported by controller", "type", e.Type, "accepted", e.Accepted, "at", e.At)
 	}
 }
