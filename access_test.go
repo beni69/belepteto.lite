@@ -1,11 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
+
+	paho "github.com/eclipse/paho.mqtt.golang"
 )
 
 // accessFixture wires a store + broker + access service and captures messages
@@ -31,6 +36,8 @@ func newAccessFixture(t *testing.T) *accessFixture {
 		t.Fatalf("metrics.Start: %v", err)
 	}
 	access := NewAccessService(store, broker, topics, logger, metrics)
+	// Tests receive the commands in the server itself, not as a connected client.
+	access.controllerOnline = func() bool { return true }
 	if err := access.Start(); err != nil {
 		t.Fatalf("access.Start: %v", err)
 	}
@@ -408,6 +415,114 @@ func TestRemoteOpenChecksCurrentAccessAndActiveUser(t *testing.T) {
 	}
 	if got := waitFor(t, f.door); got != DoorOpen {
 		t.Fatalf("doorControl = %q, want %q", got, DoorOpen)
+	}
+}
+
+func TestRemoteOpenIsRefusedWhileControllerIsOffline(t *testing.T) {
+	f := newAccessFixture(t)
+	f.access.controllerOnline = func() bool { return false }
+	user := seedUser(t, f.store, "remote@example.com", "pw", false)
+
+	if err := f.access.OpenDoorForUser(user.ID, nil); !errors.Is(err, ErrControllerOffline) {
+		t.Fatalf("open error = %v, want ErrControllerOffline", err)
+	}
+	expectNothing(t, f.door)
+	var entries int64
+	if err := f.store.db.Model(&Entry{}).Count(&entries).Error; err != nil || entries != 0 {
+		t.Errorf("entry count = %d, err = %v; want 0", entries, err)
+	}
+	wantSeries(t, scrape(t, f.metrics), map[string]string{
+		`belepteto_access_events_total{controller="TEST",result="accepted",source="remote"}`: "0",
+		`belepteto_access_events_total{controller="TEST",result="denied",source="remote"}`:   "0",
+	})
+}
+
+// The other tests replace controllerOnline. This one uses the real check with a
+// controller that connects over the network.
+func TestRemoteOpenNeedsConnectedControllerWithHeartbeat(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	addr := fmt.Sprintf("127.0.0.1:%d", freePort(t))
+	broker, err := NewBroker(logger, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	topics := NewControllerTopics("TEST")
+	metrics := NewMetrics("TEST", logger)
+	now := time.Unix(1_800_000_000, 0)
+	metrics.controller.now = func() time.Time { return now }
+	if err := metrics.Start(broker, topics); err != nil {
+		t.Fatal(err)
+	}
+	if err := broker.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer broker.Close()
+	store := newTestStore(t)
+	access := NewAccessService(store, broker, topics, logger, metrics)
+	user := seedUser(t, store, "remote@example.com", "pw", false)
+
+	door := make(chan string, 8)
+	refused := func(when string) {
+		t.Helper()
+		if err := access.OpenDoorForUser(user.ID, nil); !errors.Is(err, ErrControllerOffline) {
+			t.Fatalf("%s: open error = %v, want ErrControllerOffline", when, err)
+		}
+		expectNothing(t, door)
+	}
+	opens := func(when string) {
+		t.Helper()
+		if err := access.OpenDoorForUser(user.ID, nil); err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		if got := waitFor(t, door); got != DoorOpen {
+			t.Fatalf("%s: controller got %q, want %q", when, got, DoorOpen)
+		}
+	}
+
+	publish(t, broker, topics.Heartbeat(), specHeartbeat)
+	refused("heartbeat but no subscriber")
+
+	client := paho.NewClient(paho.NewClientOptions().AddBroker("tcp://" + addr).SetClientID("controller"))
+	if tok := client.Connect(); !tok.WaitTimeout(3*time.Second) || tok.Error() != nil {
+		t.Fatalf("connect: %v", tok.Error())
+	}
+	defer client.Disconnect(100)
+	if tok := client.Subscribe(topics.DoorControl(), QoSExactlyOnce, func(_ paho.Client, m paho.Message) {
+		door <- string(m.Payload())
+	}); !tok.WaitTimeout(3*time.Second) || tok.Error() != nil {
+		t.Fatalf("subscribe: %v", tok.Error())
+	}
+	now = now.Add(heartbeatTimeout)
+	opens("connected, heartbeat just recent enough")
+
+	// A controller without power, or only a monitoring tool on the topic.
+	now = now.Add(time.Second)
+	refused("connected, heartbeat too old")
+	publish(t, broker, topics.Heartbeat(), specHeartbeat)
+	opens("heartbeat is back")
+
+	client.Disconnect(100)
+	waitForCondition(t, func() bool { return !broker.HasConnectedSubscriber(topics.DoorControl()) })
+	refused("disconnected, heartbeat still recent")
+
+	var entries int64
+	if err := store.db.Model(&Entry{}).Count(&entries).Error; err != nil || entries != 2 {
+		t.Errorf("entry count = %d, err = %v; want 2", entries, err)
+	}
+}
+
+func TestRefusedRemoteOpenLogsAPIClient(t *testing.T) {
+	f := newAccessFixture(t)
+	f.access.controllerOnline = func() bool { return false }
+	var logs bytes.Buffer
+	f.access.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	user := seedUser(t, f.store, "remote@example.com", "pw", false)
+
+	if err := f.access.OpenDoorForUser(user.ID, &APIClient{ID: 7, Name: "Door app"}); !errors.Is(err, ErrControllerOffline) {
+		t.Fatalf("open error = %v, want ErrControllerOffline", err)
+	}
+	if got := logs.String(); !strings.Contains(got, `api_client_id=7 api_client="Door app"`) {
+		t.Errorf("log = %q, want the API client", got)
 	}
 }
 

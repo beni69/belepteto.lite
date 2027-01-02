@@ -363,6 +363,7 @@ var apiErrors = []struct {
 	{ErrPasswordNotAllowed, http.StatusForbidden, "password_not_allowed", ""},
 	{ErrAdvancedOnly, http.StatusNotFound, "advanced_mode_required", ""},
 	{ErrDoorAccessDenied, http.StatusForbidden, "access_denied", "door access is not active; no open request was sent"},
+	{ErrControllerOffline, http.StatusServiceUnavailable, "controller_offline", "the door controller is offline; no open request was sent"},
 	{ErrCardSuspendedByAdmin, http.StatusForbidden, "card_suspended_by_admin", ""},
 	{ErrCardLimitReached, http.StatusConflict, "card_limit_reached", "this account has reached its active card limit"},
 	{ErrCardPairingDisabled, http.StatusForbidden, "card_permission_denied", "an administrator has turned this off for your account"},

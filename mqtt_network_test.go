@@ -129,3 +129,45 @@ func TestExpiringCommandIsNotDeliveredLate(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 }
+
+func TestHasConnectedSubscriber(t *testing.T) {
+	addr := fmt.Sprintf("127.0.0.1:%d", freePort(t))
+	b, err := NewBroker(slog.New(slog.NewTextHandler(io.Discard, nil)), addr)
+	if err != nil {
+		t.Fatalf("NewBroker: %v", err)
+	}
+	if err := b.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer b.Close()
+
+	const topic = "controller/1619/doorControl"
+	if err := b.Subscribe(topic, func(string, []byte) {}); err != nil {
+		t.Fatal(err)
+	}
+	if b.HasConnectedSubscriber(topic) {
+		t.Error("the server's own subscription counts")
+	}
+
+	for _, filter := range []string{topic, "controller/1619/#", "$share/group/" + topic} {
+		client := paho.NewClient(paho.NewClientOptions().
+			AddBroker("tcp://" + addr).
+			SetClientID("controller " + filter).
+			SetCleanSession(false))
+		if tok := client.Connect(); !tok.WaitTimeout(3*time.Second) || tok.Error() != nil {
+			t.Fatalf("connect: %v", tok.Error())
+		}
+		if b.HasConnectedSubscriber(topic) {
+			t.Errorf("%s: a client counts before it subscribes", filter)
+		}
+		if tok := client.Subscribe(filter, QoSExactlyOnce, nil); !tok.WaitTimeout(3*time.Second) || tok.Error() != nil {
+			t.Fatalf("subscribe: %v", tok.Error())
+		}
+		if !b.HasConnectedSubscriber(topic) {
+			t.Errorf("%s: a connected subscriber does not count", filter)
+		}
+		// The session and its subscription stay, but the client is gone.
+		client.Disconnect(100)
+		waitForCondition(t, func() bool { return !b.HasConnectedSubscriber(topic) })
+	}
+}
