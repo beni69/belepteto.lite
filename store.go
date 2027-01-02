@@ -740,7 +740,8 @@ type EntryView struct {
 	Email         string // empty if the person is not known
 	CardUIDPrefix *string
 	Source        string
-	APIClient     *string // set if an API client opened the door for the user
+	APIClientID   *uint   // set if an API client opened the door for the user
+	APIClient     *string // the client's name, set with APIClientID
 	CreatedAt     time.Time
 }
 
@@ -801,7 +802,7 @@ func scanCardReads(q *gorm.DB) ([]CardReadView, error) {
 func scanEntries(q *gorm.DB) ([]EntryView, error) {
 	var views []EntryView
 	err := q.
-		Select("entries.id AS id, entries.user_id AS user_id, entries.card_uid_prefix AS card_uid_prefix, entries.source AS source, entries.api_client AS api_client, entries.created_at AS created_at, users.email AS email").
+		Select("entries.id AS id, entries.user_id AS user_id, entries.card_uid_prefix AS card_uid_prefix, entries.source AS source, entries.api_client_id AS api_client_id, entries.api_client AS api_client, entries.created_at AS created_at, users.email AS email").
 		Joins("LEFT JOIN users ON users.id = entries.user_id").
 		Scan(&views).Error
 	return views, err

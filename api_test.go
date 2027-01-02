@@ -460,11 +460,11 @@ func TestAPIDoorForAnotherPerson(t *testing.T) {
 	f.call(t, "POST", "/me/door/open", f.userToken, nil, 202)
 	waitFor(t, door)
 	entries := items(t, f.call(t, "GET", "/logs/entries", f.adminToken, nil, 200))
-	if len(entries) != 2 || entries[1]["api_client"] != "test" || entries[1]["email"] != "user@example.com" || entries[0]["api_client"] != nil {
+	if len(entries) != 2 || entries[1]["api_client"] != "test" || entries[1]["api_client_id"] != float64(1) || entries[1]["email"] != "user@example.com" || entries[0]["api_client"] != nil || entries[0]["api_client_id"] != nil {
 		t.Errorf("entries = %v", entries)
 	}
 	_, csv := f.request(t, "GET", "/logs/entries.csv", f.adminToken, nil)
-	if !strings.Contains(string(csv), ",user@example.com,,server,test\n") {
+	if !strings.Contains(string(csv), ",user@example.com,,server,test,1\n") {
 		t.Errorf("CSV = %q", csv)
 	}
 
@@ -778,7 +778,7 @@ func TestAPILogs(t *testing.T) {
 	}
 
 	for path, want := range map[string]string{
-		"/logs/entries.csv" + query:          "timestamp_utc,user,card_uid_prefix,source,api_client\n2026-03-02T12:00:00Z,user@example.com,AA,server,\n",
+		"/logs/entries.csv" + query:          "timestamp_utc,user,card_uid_prefix,source,api_client,api_client_id\n2026-03-02T12:00:00Z,user@example.com,AA,server,,\n",
 		"/logs/card-reads.csv?result=denied": "timestamp_utc,user,card_uid_prefix,result,source\n2026-03-04T00:00:00Z,,BB,denied,server\n",
 	} {
 		if resp, body := f.request(t, "GET", path, client, nil); resp.StatusCode != 200 || string(body) != want {
@@ -919,6 +919,11 @@ func TestAPIClients(t *testing.T) {
 	f.call(t, "DELETE", path, f.adminToken, nil, 204)
 	f.fail(t, "DELETE", path, f.adminToken, nil, 404, "not_found")
 	f.fail(t, "GET", "/logs/entries", secret, nil, 401, "unauthorized")
+	// The entry log keeps the IDs of revoked clients, so they are not reused.
+	next := f.call(t, "POST", "/api-clients", f.adminToken, object{"name": "Archive", "scopes": []string{"logs:read"}}, 201)
+	if next["id"] == created["id"] {
+		t.Errorf("the ID %v of a revoked client was reused", next["id"])
+	}
 
 	f.fail(t, "POST", "/api-clients", f.adminToken, object{"name": "x", "scopes": []string{}}, 400, "invalid_scope")
 	f.fail(t, "POST", "/api-clients", f.adminToken, object{"name": "x", "scopes": []string{"door:unlock"}}, 400, "invalid_scope")

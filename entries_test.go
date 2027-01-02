@@ -201,8 +201,10 @@ func TestLogsShowEventSource(t *testing.T) {
 	f := newLogFixture(t)
 	at := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
 	uid := "AA:11:22:33"
+	clientID, client := uint(3), "Door app"
 	for _, entry := range []*Entry{
 		{Source: EntryManual, CreatedAt: at},
+		{UserID: &f.bob.ID, APIClientID: &clientID, APIClient: &client, CreatedAt: at.Add(2 * time.Second)},
 		{UserID: &f.alice.ID, CardUID: &uid, Source: EntryOffline, CreatedAt: at.Add(time.Second)},
 	} {
 		if err := f.store.CreateEntry(entry); err != nil {
@@ -215,7 +217,7 @@ func TestLogsShowEventSource(t *testing.T) {
 
 	const since = "?from=2026-08-01T00:00&tz=UTC"
 	for path, wants := range map[string][]string{
-		entryLogPath:    {"<dd>Manual</dd>", "<i>button</i>", "<dd>Offline</dd>"},
+		entryLogPath:    {"<dd>Manual</dd>", "<i>button</i>", "<dd>Offline</dd>", "<i>remote, via Door app (#3)</i>"},
 		cardReadLogPath: {"<dd>Timeout</dd>"},
 	} {
 		body := getBody(t, f.client, f.srv.URL+path+since)
@@ -226,7 +228,7 @@ func TestLogsShowEventSource(t *testing.T) {
 		}
 	}
 	if got := joinRecords(f.export(t, entryExportPath+since)[1:]); got !=
-		"2026-08-01T00:00:01Z,alice@example.com,AA,offline,\n2026-08-01T00:00:00Z,,,manual," {
+		"2026-08-01T00:00:02Z,bob@example.com,,server,Door app,3\n2026-08-01T00:00:01Z,alice@example.com,AA,offline,,\n2026-08-01T00:00:00Z,,,manual,," {
 		t.Errorf("entry export = %q", got)
 	}
 	if got := joinRecords(f.export(t, cardReadExportPath+since)[1:]); got != "2026-08-01T00:00:00Z,,AA,denied,timeout" {

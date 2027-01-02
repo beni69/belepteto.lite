@@ -236,6 +236,7 @@ the visible page, newest first:
 | `result` | `accepted` or `denied`; card reads only |
 | `source` | `server`, `offline`, `timeout`, or `manual` |
 | `api_client` | Entries only: name of the API client that opened the door for the person |
+| `api_client_id` | Entries only: ID of that API client; unlike the name, it is unique |
 
 Timestamps are always in UTC, regardless of the time zone used for filtering.
 Exports never contain full card UIDs, UID hashes, or session data. A value that

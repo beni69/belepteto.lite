@@ -138,8 +138,10 @@ type Entry struct {
 	// two characters of the normalized UID for the admin log.
 	CardUIDPrefix *string `gorm:"column:card_uid_prefix"`
 	Source        string  `gorm:"not null;default:server"`
-	// APIClient is the name of the API client that opened the door on the user's
-	// behalf. It is a copy, so that the log outlives the client.
-	APIClient *string   `gorm:"column:api_client"`
-	CreatedAt time.Time `gorm:"index"`
+	// APIClientID and APIClient are the ID and name of the API client that opened
+	// the door on the user's behalf. Names are not unique. Both are copies, so that
+	// the log outlives the client.
+	APIClientID *uint
+	APIClient   *string   `gorm:"column:api_client"`
+	CreatedAt   time.Time `gorm:"index"`
 }

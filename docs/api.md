@@ -241,7 +241,7 @@ curl -X POST "$BASE/users/42/door/open" -H "Authorization: Bearer $CLIENT"
   server, never in a mobile app or a web page.
 - The person must be allowed to enter at that moment, by the same rules as for a
   card. Otherwise the answer is `403 access_denied` and nothing is sent.
-- The entry log shows the person and the name of the client.
+- The entry log shows the person, and the name and ID of the client.
 - Do not retry a failed request automatically.
 - Administrators cannot use it with a personal token (`client_required`), because
   the log would not show who really opened the door.

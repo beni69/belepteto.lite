@@ -8,14 +8,15 @@ import (
 )
 
 type apiEntry struct {
-	ID        uint      `json:"id"`
-	UserID    *uint     `json:"user_id"`
-	Email     *string   `json:"email"`
-	Method    string    `json:"method"`
-	UIDPrefix *string   `json:"uid_prefix"`
-	Source    string    `json:"source"`
-	APIClient *string   `json:"api_client"`
-	CreatedAt time.Time `json:"created_at"`
+	ID          uint      `json:"id"`
+	UserID      *uint     `json:"user_id"`
+	Email       *string   `json:"email"`
+	Method      string    `json:"method"`
+	UIDPrefix   *string   `json:"uid_prefix"`
+	Source      string    `json:"source"`
+	APIClientID *uint     `json:"api_client_id"`
+	APIClient   *string   `json:"api_client"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 type apiCardRead struct {
@@ -30,13 +31,14 @@ type apiCardRead struct {
 
 func presentEntry(row EntryView) apiEntry {
 	view := apiEntry{
-		ID:        row.ID,
-		UserID:    row.UserID,
-		Method:    "card",
-		UIDPrefix: row.CardUIDPrefix,
-		Source:    row.Source,
-		APIClient: row.APIClient,
-		CreatedAt: row.CreatedAt.UTC(),
+		ID:          row.ID,
+		UserID:      row.UserID,
+		Method:      "card",
+		UIDPrefix:   row.CardUIDPrefix,
+		Source:      row.Source,
+		APIClientID: row.APIClientID,
+		APIClient:   row.APIClient,
+		CreatedAt:   row.CreatedAt.UTC(),
 	}
 	if row.UserID != nil {
 		view.Email = &row.Email

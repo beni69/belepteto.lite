@@ -193,7 +193,7 @@ func TestEmptyLogs(t *testing.T) {
 		}
 	}
 	for path, want := range map[string]string{
-		entryExportPath:    "timestamp_utc,user,card_uid_prefix,source,api_client\n",
+		entryExportPath:    "timestamp_utc,user,card_uid_prefix,source,api_client,api_client_id\n",
 		cardReadExportPath: "timestamp_utc,user,card_uid_prefix,result,source\n",
 	} {
 		if body := getBody(t, client, srv.URL+path); body != want {
@@ -273,9 +273,9 @@ func TestLogExportContent(t *testing.T) {
 	}
 
 	// Remote opens have no card.
-	want = "timestamp_utc,user,card_uid_prefix,source,api_client\n" +
-		"2026-03-03T12:01:00Z,bob@example.com,,server,\n" +
-		"2026-03-03T12:00:00Z,alice@example.com,AA,server,\n"
+	want = "timestamp_utc,user,card_uid_prefix,source,api_client,api_client_id\n" +
+		"2026-03-03T12:01:00Z,bob@example.com,,server,,\n" +
+		"2026-03-03T12:00:00Z,alice@example.com,AA,server,,\n"
 	if got := getBody(t, f.client, f.srv.URL+entryExportPath+"?from=2026-03-03T00:00&tz=UTC"); got != want {
 		t.Errorf("entry export:\n%s\nwant:\n%s", got, want)
 	}

@@ -426,7 +426,7 @@ paths:
       description: |
         For API clients only; people use `/me/door/open`. The person must be
         allowed to enter at that moment. The entry log records the person and
-        the client's name. Limited to 10 requests per person, shared with their
+        the client's ID and name. Limited to 10 requests per person, shared with their
         own, and 60 per client in a minute. Do not retry automatically: the
         door could open when nobody expects it.
       x-required-scope: door:open
@@ -1311,7 +1311,7 @@ components:
         message: {type: string, description: English text for people; it may change}
     Entry:
       type: object
-      required: [id, user_id, email, method, uid_prefix, source, api_client, created_at]
+      required: [id, user_id, email, method, uid_prefix, source, api_client_id, api_client, created_at]
       properties:
         id: {type: integer}
         user_id: {type: [integer, "null"], description: "Null if the person is not known: for the physical button, and for a card that was unpaired before the controller reported it"}
@@ -1319,7 +1319,8 @@ components:
         method: {enum: [card, remote, button]}
         uid_prefix: {type: [string, "null"], description: Null for remote and button entries}
         source: {$ref: "#/components/schemas/LogSource"}
-        api_client: {type: [string, "null"], description: Name of the API client that opened the door for the person; null otherwise}
+        api_client_id: {type: [integer, "null"], description: ID of the API client that opened the door for the person; null otherwise}
+        api_client: {type: [string, "null"], description: Name of that API client. Names are not unique}
         created_at: {type: string, format: date-time}
     CardRead:
       type: object

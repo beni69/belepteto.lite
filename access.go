@@ -126,12 +126,16 @@ func (a *AccessService) OpenDoorForUser(userID uint, via *APIClient) error {
 	a.metrics.AccessEvent(accessRemote, true)
 	entry := &Entry{UserID: &userID, CreatedAt: now}
 	if via != nil {
-		entry.APIClient = &via.Name
+		entry.APIClientID, entry.APIClient = &via.ID, &via.Name
 	}
 	if err := a.store.CreateEntry(entry); err != nil {
 		a.logger.Error("log remote door open", "user", userID, "err", err)
 	}
-	a.logger.Info("remote door open requested", "user", userID)
+	logger := a.logger.With("user", userID)
+	if via != nil {
+		logger = logger.With("api_client_id", via.ID, "api_client", via.Name)
+	}
+	logger.Info("remote door open requested")
 	return nil
 }
 

@@ -21,7 +21,7 @@
             </div>
             <div class="event-field">
               <dt>Card UID prefix</dt>
-              <dd>{{if .CardUIDPrefix}}<code>{{.CardUIDPrefix}}</code>{{else if eq .Source "manual"}}<i>button</i>{{else}}<i>remote{{with .APIClient}}, via {{.}}{{end}}</i>{{end}}</dd>
+              <dd>{{if .CardUIDPrefix}}<code>{{.CardUIDPrefix}}</code>{{else if eq .Source "manual"}}<i>button</i>{{else}}<i>remote{{with .APIClient}}, via {{.}}{{end}}{{with .APIClientID}} (#{{.}}){{end}}</i>{{end}}</dd>
             </div>
             <div class="event-field">
               <dt>Source</dt>
