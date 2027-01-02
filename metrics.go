@@ -220,6 +220,14 @@ func (m *Metrics) CardReadAnswered(d time.Duration) {
 	m.cardReadRoundtrip.Observe(d.Seconds())
 }
 
+// ControllerUp reports whether the controller sent a heartbeat recently. It is
+// false after a server start until the first one arrives.
+func (m *Metrics) ControllerUp() bool {
+	m.controller.mu.Lock()
+	defer m.controller.mu.Unlock()
+	return m.controller.isUp(m.controller.heartbeatAt)
+}
+
 func (m *Metrics) onHeartbeat(_ string, payload []byte) {
 	var msg HeartbeatMsg
 	if err := json.Unmarshal(payload, &msg); err != nil {
@@ -358,6 +366,11 @@ func (c *controllerCollector) heartbeatReceived(msg HeartbeatMsg) {
 	c.heartbeatAt = now
 }
 
+// isUp reports whether a controller with this last heartbeat counts as online.
+func (c *controllerCollector) isUp(heartbeatAt time.Time) bool {
+	return !heartbeatAt.IsZero() && c.now().Sub(heartbeatAt) <= heartbeatTimeout
+}
+
 func (c *controllerCollector) doorStateReceived(open bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -394,7 +407,7 @@ func (c *controllerCollector) Collect(ch chan<- prometheus.Metric) {
 		}
 	}
 
-	up := !at.IsZero() && c.now().Sub(at) <= heartbeatTimeout
+	up := c.isUp(at)
 	gauge(c.up, boolValue(up))
 	if !at.IsZero() {
 		gauge(c.lastHeartbeat, float64(at.UnixMilli())/1000)

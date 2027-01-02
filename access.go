@@ -51,6 +51,10 @@ type AccessService struct {
 	timeout time.Duration
 
 	// controllerOnline reports whether a door command can reach the controller.
+	// It needs both signs: another client, such as a monitoring tool, can be
+	// subscribed to the topic, and a controller that lost power stays connected
+	// until its keepalive runs out. The heartbeat alone stays recent for a while
+	// after a disconnect.
 	// Tests replace it, because they have no connected controller.
 	controllerOnline func() bool
 
@@ -81,7 +85,7 @@ func NewAccessService(store *Store, broker *Broker, topics ControllerTopics, log
 		timeout:    10 * time.Second,
 		lastResult: make(map[uint]PairingStatus),
 		controllerOnline: func() bool {
-			return broker.HasConnectedSubscriber(topics.DoorControl())
+			return metrics.ControllerUp() && broker.HasConnectedSubscriber(topics.DoorControl())
 		},
 	}
 }
@@ -130,8 +134,12 @@ func (a *AccessService) OpenDoorForUser(userID uint, via *APIClient) error {
 		a.metrics.AccessEvent(accessRemote, false)
 		return ErrDoorAccessDenied
 	}
+	logger := a.logger.With("user", userID)
+	if via != nil {
+		logger = logger.With("api_client_id", via.ID, "api_client", via.Name)
+	}
 	if !a.controllerOnline() {
-		a.logger.Warn("remote door open refused: controller offline", "user", userID)
+		logger.Warn("remote door open refused: controller offline")
 		return ErrControllerOffline
 	}
 	if err := a.publishDoorControl(DoorOpen); err != nil {
@@ -143,11 +151,7 @@ func (a *AccessService) OpenDoorForUser(userID uint, via *APIClient) error {
 		entry.APIClientID, entry.APIClient = &via.ID, &via.Name
 	}
 	if err := a.store.CreateEntry(entry); err != nil {
-		a.logger.Error("log remote door open", "user", userID, "err", err)
-	}
-	logger := a.logger.With("user", userID)
-	if via != nil {
-		logger = logger.With("api_client_id", via.ID, "api_client", via.Name)
+		logger.Error("log remote door open", "err", err)
 	}
 	logger.Info("remote door open requested")
 	return nil

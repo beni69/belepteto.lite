@@ -228,9 +228,10 @@ The server checks the user's access again on every request and logs a remote ent
 `202 Accepted` means that the request was sent, not that the door opened. Ask the
 user for confirmation first, as the web UI does.
 
-If the controller is not connected, the answer is `503` with `controller_offline`,
-and nothing is sent or logged. A controller that loses power or network counts as
-connected until the server notices, which can take a while.
+If the controller is not connected or sent no heartbeat in the last 60 seconds, the
+answer is `503` with `controller_offline`, and nothing is sent or logged. A
+controller that loses power or network can therefore count as online for up to 60
+seconds. After a server restart it counts as offline until its first heartbeat.
 
 The command expires after a second, so the server does not keep it for a controller
 that disconnects. This does not rule out a late opening: if the network connection to
