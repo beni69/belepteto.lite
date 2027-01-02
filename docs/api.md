@@ -76,7 +76,7 @@ Without `expires_in_days`, a client works until it is revoked with
 | `card-policy:read`, `card-policy:write` | Read and change card settings and per-person overrides |
 | `logs:read` | Read and export the entry log and card reads |
 | `access:read`, `access:write` | Read and change always-allowed access, entry windows, and recurring schedules |
-| `door:open` | Open the door on behalf of a person who may enter at that moment |
+| `door:open` | Open the door on behalf of anyone who may enter at that moment |
 
 A `write` scope does not include the `read` scope. API clients can never:
 
@@ -96,9 +96,10 @@ cards are not. The other write scopes apply to administrators like to anyone els
   cards.
 - `card-policy:write` can change what administrators may do with their own cards,
   for the whole role or for one person.
+- `door:open` can open the door on behalf of an administrator.
 
-None of this affects signing in or the admin page, so an administrator can undo it
-there. An unpaired card has to be paired again.
+None of this affects signing in or the admin page, so an administrator can undo
+changes there. An unpaired card has to be paired again.
 
 A client creates people without a password, so that it cannot sign in as them.
 They sign in with SSO, which links the account by its verified email address:
@@ -115,8 +116,12 @@ always-allowed person also needs `access:write`; without it the answer is
 `people:write` alone is enough to give someone door access there.
 
 Choose scopes with care. `people:write` can activate a person again with the access
-they had before, and `cards:write` can give someone a working card. `door:open` and
-`access:write` together can open the door at any time.
+they had before, and `cards:write` can give someone a working card.
+
+Treat a secret with `door:open` like a key to the door. It is not limited to some
+people, and user IDs are easy to guess. If anyone is always allowed, the client can
+open the door at any time, and the entry log shows that person's name next to the
+client's. With `access:write` it can also let people in who are not allowed yet.
 
 An API client belongs to the instance, so it keeps working when the administrator
 who created it is deactivated. `GET /api-clients` shows `created_by_user_id`;
