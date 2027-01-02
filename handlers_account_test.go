@@ -235,6 +235,10 @@ func TestPasswordChangeAttemptsAreLimited(t *testing.T) {
 	for range passwordAttempts {
 		change(passwordForm("", "new-pw"), "All password fields are required.")
 	}
+	// Neither is a new password that is refused.
+	for range passwordAttempts + 1 {
+		change(passwordForm("user-pw", strings.Repeat("x", 73)), "The new password is too long.")
+	}
 	for range passwordAttempts {
 		change(passwordForm("wrong", "new-pw"), "Current password is incorrect.")
 	}

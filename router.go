@@ -158,7 +158,7 @@ func (s *server) handleHome(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	s.render(w, "home", map[string]any{
+	s.render(w, http.StatusOK, "home", map[string]any{
 		"IsAdmin":     u.Admin,
 		"Account":     accountViewForUser(u),
 		"CanOpenDoor": canOpenDoor,
@@ -180,7 +180,7 @@ func (s *server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	s.render(w, "admin", map[string]any{
+	s.render(w, http.StatusOK, "admin", map[string]any{
 		"IsAdmin":     u.Admin,
 		"CanOpenDoor": s.canOpenDoorForPage(u),
 		"Users":       users,
@@ -197,10 +197,10 @@ func (s *server) canOpenDoorForPage(user *User) bool {
 	return allowed
 }
 
-func (s *server) render(w http.ResponseWriter, name string, data map[string]any) {
+func (s *server) render(w http.ResponseWriter, status int, name string, data map[string]any) {
 	data["Build"] = s.build
 	data["Advanced"] = s.advanced
-	if err := s.tmpl.Page(w, name, data); err != nil {
+	if err := s.tmpl.Page(w, status, name, data); err != nil {
 		s.logger.Error("render page", "page", name, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 	}

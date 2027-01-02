@@ -26,12 +26,27 @@ func (s *server) authenticatePassword(email, password string) (*User, error) {
 		if !errors.Is(err, ErrNotFound) {
 			s.logger.Error("login lookup", "err", err)
 		}
-		return nil, ErrNotFound
+		user = nil
 	}
-	if !user.Active || !CheckPassword(user.PasswordHash, password) {
+	hash, canSignIn := signInHash(user)
+	if !CheckPassword(hash, password) || !canSignIn {
 		return nil, ErrNotFound
 	}
 	return user, nil
+}
+
+// dummyPasswordHash is of a random password that was thrown away. Its cost must be
+// the one that HashPassword uses.
+const dummyPasswordHash = "$2a$10$DJWaw/UMZZwXxNW2fChCS.4TZVvk7xFRWJePEeiOHlgpHkGl2jNRm"
+
+// signInHash returns the hash to check a password against, and whether the user can
+// sign in with one at all. If not, the hash is a dummy, because skipping the slow
+// check would tell which emails have an account. The user may be nil.
+func signInHash(user *User) (hash string, canSignIn bool) {
+	if user == nil || !user.Active || user.PasswordHash == "" {
+		return dummyPasswordHash, false
+	}
+	return user.PasswordHash, true
 }
 
 // changePassword also signs the user out everywhere except in keep.

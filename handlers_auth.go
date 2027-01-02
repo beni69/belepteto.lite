@@ -20,9 +20,7 @@ func (s *server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 
 // renderLogin shows the login form, with an error unless message is empty.
 func (s *server) renderLogin(w http.ResponseWriter, status int, message string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	s.render(w, "login", map[string]any{
+	s.render(w, status, "login", map[string]any{
 		"Error":         message,
 		"SSOEnabled":    s.sso != nil,
 		"SSOButtonText": ssoButtonText(s.sso),

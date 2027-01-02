@@ -53,7 +53,9 @@ to the log **once** — save it.
 
 After 10 failed logins for an email within 15 minutes, password login for it is
 refused until the 15 minutes are over. The web UI and the API count together. SSO
-and existing sessions keep working, and a restart clears the count.
+and existing sessions keep working, and a restart clears the count. This also means
+that anyone who knows an email can block password login for it by repeatedly
+entering wrong passwords.
 
 ## Configuration
 

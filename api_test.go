@@ -313,6 +313,11 @@ func TestAPIPasswordAttemptsAreLimited(t *testing.T) {
 	}
 	f.fail(t, "POST", "/auth/token", "", object{"email": "nobody@example.com", "password": "x"}, 429, "rate_limited")
 
+	// A new password that is refused is not a wrong guess.
+	for range passwordAttempts + 1 {
+		f.fail(t, "PUT", "/me/password", f.userToken, object{"current_password": "user-pw", "new_password": strings.Repeat("x", 73)}, 400, "password_too_long")
+	}
+
 	// Password changes are limited as well, but failed sign-ins do not block them.
 	guess := object{"current_password": "wrong", "new_password": "x"}
 	for range passwordAttempts - 1 {

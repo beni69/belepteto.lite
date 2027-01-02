@@ -48,7 +48,11 @@ func (s *server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.changePassword(u, currentPassword, newPassword, credential{sessionID: sessionID(r)}); err != nil {
+	err := s.changePassword(u, currentPassword, newPassword, credential{sessionID: sessionID(r)})
+	if !errors.Is(err, ErrWrongPassword) {
+		s.passwordChangeLimiter.reset(key) // only a wrong password is a failed guess
+	}
+	if err != nil {
 		switch {
 		case errors.Is(err, ErrWrongPassword):
 			s.renderAccountResult(w, "Current password is incorrect.", false)
@@ -63,7 +67,6 @@ func (s *server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.passwordChangeLimiter.reset(key)
 	w.Header().Set("HX-Trigger", "api-tokens-changed")
 	s.renderAccountResult(w, "Password changed. Your other sessions have been signed out and your API tokens revoked.", true)
 }

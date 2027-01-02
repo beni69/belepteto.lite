@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 // authTestServer returns a running server plus its store so tests can seed users.
@@ -278,5 +280,41 @@ func TestTryAgainIn(t *testing.T) {
 		if got := tryAgainIn(wait); got != want {
 			t.Errorf("tryAgainIn(%v) = %q, want %q", wait, got, want)
 		}
+	}
+}
+
+func TestLoginPageRenderFailure(t *testing.T) {
+	s := &server{logger: slog.New(slog.DiscardHandler), tmpl: &Templates{}}
+	for _, status := range []int{http.StatusOK, http.StatusUnauthorized} {
+		rec := httptest.NewRecorder()
+		s.renderLogin(rec, status, "")
+		if rec.Code != http.StatusInternalServerError {
+			t.Errorf("failed render with status %d = %d, want 500", status, rec.Code)
+		}
+	}
+}
+
+// The password check must take equally long whether or not the account exists.
+func TestSignInHash(t *testing.T) {
+	for name, user := range map[string]*User{
+		"unknown":  nil,
+		"inactive": {PasswordHash: "hash"},
+		"SSO only": {Active: true},
+	} {
+		if hash, ok := signInHash(user); hash != dummyPasswordHash || ok {
+			t.Errorf("%s: signInHash = %q, %v, want the dummy and false", name, hash, ok)
+		}
+	}
+	if hash, ok := signInHash(&User{Active: true, PasswordHash: "hash"}); hash != "hash" || !ok {
+		t.Errorf("active user: signInHash = %q, %v", hash, ok)
+	}
+
+	hashed, err := HashPassword("pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := bcrypt.Cost([]byte(hashed))
+	if got, err := bcrypt.Cost([]byte(dummyPasswordHash)); err != nil || got != want {
+		t.Errorf("dummy hash cost = %d, %v, want %d", got, err, want)
 	}
 }
