@@ -427,8 +427,8 @@ func TestPairingHappyPath(t *testing.T) {
 	f.sendCardRead(t, `{"cards":[{"cardID":"aa:bb:cc:dd:ee:ff:00:00"}],"id":55,"timestamp":0}`)
 
 	// Controller is told to ignore (not open/deny).
-	if got := waitFor(t, f.door); got != "ignore 55" {
-		t.Fatalf("doorControl = %q, want %q", got, "ignore 55")
+	if got := waitFor(t, f.door); got != DoorIgnore {
+		t.Fatalf("doorControl = %q, want %q", got, DoorIgnore)
 	}
 	// Color is turned back off.
 	if got := waitFor(t, f.cmd); got != CmdAlternativeColorOff {
@@ -497,8 +497,8 @@ func TestPairingDuplicateCard(t *testing.T) {
 	// Swipe the already-registered card with different casing, but the same
 	// colon-separated formatting.
 	f.sendCardRead(t, `{"cards":[{"cardID":"AA:BB:CC:DD"}],"id":8,"timestamp":0}`)
-	if got := waitFor(t, f.door); got != "ignore 8" {
-		t.Fatalf("doorControl = %q, want %q", got, "ignore 8")
+	if got := waitFor(t, f.door); got != DoorIgnore {
+		t.Fatalf("doorControl = %q, want %q", got, DoorIgnore)
 	}
 	waitFor(t, f.cmd) // alternativeColorOff
 
@@ -541,8 +541,8 @@ func TestPairingFollowsCardPolicy(t *testing.T) {
 	blocked.Users.Pair = false
 	setCardPolicy(t, f.store, blocked)
 	f.sendCardRead(t, `{"cards":[{"cardID":"aa:bb:cc:01"}],"id":1,"timestamp":0}`)
-	if got := waitFor(t, f.door); got != "ignore 1" {
-		t.Fatalf("doorControl = %q, want %q", got, "ignore 1")
+	if got := waitFor(t, f.door); got != DoorIgnore {
+		t.Fatalf("doorControl = %q, want %q", got, DoorIgnore)
 	}
 	waitFor(t, f.cmd) // alternativeColorOff
 	if st := f.access.PairingStatusFor(u.ID); st.State != PairingDenied {
