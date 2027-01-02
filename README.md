@@ -131,8 +131,9 @@ protocol:
 - **Publishes** to `controller/{id}/doorControl` — plaintext `open <id>` or
   `deny <id>` for card reads (echoing the cardRead id), plain `ignore` for card
   reads while pairing, and plain `open` for authorized remote opens from the
-  web UI or the API. These commands expire after a second, so that a controller
-  that was offline does not act on them later.
+  web UI or the API. These commands have an MQTT message expiry of one second, so
+  the broker does not keep them for a controller that is offline. One that was
+  already sent can still arrive late if the connection stalls and recovers.
 - **Publishes** to `controller/{id}/command` — `alternativeColorOn` /
   `alternativeColorOff` to signal pairing mode on the reader.
 - **Publishes** to `controller/{id}/dbControl` — `get`, `add <uid>`, and

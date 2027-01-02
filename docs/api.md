@@ -226,8 +226,10 @@ The server checks the user's access again on every request and logs a remote ent
 `202 Accepted` means that the request was sent, not that the door opened. Ask the
 user for confirmation first, as the web UI does.
 
-If the controller does not receive the command within about two seconds, it
-expires, so that the door cannot open later when nobody expects it.
+The command expires after a second, so the server does not keep it for a controller
+that is offline. This does not rule out a late opening: if the network connection to
+the controller stalls and then recovers, a command that was already sent still
+arrives and opens the door.
 
 ### From another application
 

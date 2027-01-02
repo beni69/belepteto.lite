@@ -139,8 +139,9 @@ func (a *AccessService) OpenDoorForUser(userID uint, via *APIClient) error {
 	return nil
 }
 
-// publishDoorControl sends a command that is only useful right away. A door must
-// not open minutes later because the controller was offline.
+// publishDoorControl sends a command that is only useful right away. The expiry
+// keeps the broker from queueing it for an offline controller. It does not stop a
+// command that is already in a stalled connection, which arrives late.
 func (a *AccessService) publishDoorControl(cmd string) error {
 	return a.broker.PublishExpiring(a.topics.DoorControl(), []byte(cmd), QoSExactlyOnce, doorControlExpiry)
 }
