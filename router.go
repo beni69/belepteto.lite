@@ -21,10 +21,17 @@ type server struct {
 	sso              *oidcAuthenticator
 	advanced         bool
 	build            buildView
+	apiOrigins       []string
+
+	// All by user ID, except for unknownSignIns, which is by hashed email.
+	signInLimiter         *rateLimiter
+	unknownSignIns        *rateLimiter
+	passwordChangeLimiter *rateLimiter
+	doorLimiter           *rateLimiter
 }
 
 // newRouter builds the HTTP handler. metrics may be nil to not serve metrics.
-func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *AccessService, dbsync *DBSync, externalAPIToken string, sso *oidcAuthenticator, advanced bool, metrics http.Handler) http.Handler {
+func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *AccessService, dbsync *DBSync, externalAPIToken string, sso *oidcAuthenticator, advanced bool, metrics http.Handler, apiOrigins ...string) http.Handler {
 	s := &server{
 		logger:           logger,
 		tmpl:             tmpl,
@@ -35,6 +42,12 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 		sso:              sso,
 		advanced:         advanced,
 		build:            buildViewFor(currentBuildIdentity()),
+		apiOrigins:       apiOrigins,
+
+		signInLimiter:         newRateLimiter(apiPasswordAttempts, apiPasswordWindow),
+		unknownSignIns:        newRateLimiter(apiPasswordAttempts, apiPasswordWindow),
+		passwordChangeLimiter: newRateLimiter(apiPasswordAttempts, apiPasswordWindow),
+		doorLimiter:           newRateLimiter(apiDoorOpenAttempts, apiDoorOpenWindow),
 	}
 
 	r := chi.NewRouter()
@@ -50,16 +63,7 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 		r.Method(http.MethodGet, metricsPath, metrics)
 	}
 
-	// Machine-to-machine API. Every endpoint in this group requires the
-	// configured external bearer token. It only manages time-limited access, so
-	// it does not exist in simple mode.
-	if s.advanced {
-		r.Route("/api/v1", func(r chi.Router) {
-			r.Use(s.RequireExternalAPIToken)
-			r.Put("/access-grant-sets", s.handleExternalAccessGrantSetPut)
-			r.Get("/access-grant-sets", s.handleExternalAccessGrantSetGet)
-		})
-	}
+	r.Route(apiBasePath, s.mountAPI)
 
 	staticFS, _ := fs.Sub(frontend.FS, "static")
 	r.Handle("/static/*", http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))))
@@ -92,6 +96,9 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 		r.With(canRemove).Post("/htmx/cards/{id}/reactivate", s.handleCardReactivate)
 		r.Post("/htmx/account/password", s.handlePasswordChange)
 		r.Post("/htmx/account/sessions/revoke-others", s.handleRevokeOtherSessions)
+		r.Get("/htmx/account/tokens", s.handleTokenList)
+		r.Post("/htmx/account/tokens", s.handleTokenCreate)
+		r.Delete("/htmx/account/tokens/{id}", s.handleTokenDelete)
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.RequireAdmin)

@@ -54,7 +54,7 @@ func OpenStore(dsn string) (*Store, error) {
 	if err := migrateEntryUserOptional(db); err != nil {
 		return nil, fmt.Errorf("make entry user optional: %w", err)
 	}
-	if err := db.AutoMigrate(&User{}, &Session{}, &Card{}, &AccessGrant{}, &RecurringAccessSchedule{}, &AccessGrantSync{}, &CardRead{}, &Entry{}, &schemaMigration{}, &appSetting{}); err != nil {
+	if err := db.AutoMigrate(&User{}, &Session{}, &Card{}, &AccessGrant{}, &RecurringAccessSchedule{}, &AccessGrantSync{}, &CardRead{}, &Entry{}, &schemaMigration{}, &appSetting{}, &APIToken{}, &APIClient{}); err != nil {
 		return nil, fmt.Errorf("migrate schema: %w", err)
 	}
 	if err := migrateCardUID(db); err != nil {
@@ -247,17 +247,23 @@ func (s *Store) createUser(u *User, permanentAccess bool) error {
 	return nil
 }
 
-// SetUserActive toggles a user's active flag. When deactivating, the caller is
-// responsible for clearing the user's sessions.
+// SetUserActive toggles a user's active flag. Deactivating also revokes all of
+// the user's sessions and API tokens. Both happen or neither does, so nothing
+// from before works again if the user is reactivated.
 func (s *Store) SetUserActive(id uint, active bool) error {
-	res := s.db.Model(&User{}).Where("id = ?", id).Update("active", active)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&User{}).Where("id = ?", id).Update("active", active)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		if active {
+			return nil
+		}
+		return deleteOtherUserSessions(tx, id, credential{})
+	})
 }
 
 // SetUserAdmin changes a user's administrator role without allowing the last
@@ -297,9 +303,9 @@ func (s *Store) SetUserAdmin(id uint, admin bool) error {
 }
 
 // SetUserPassword updates the password hash for the identified user and revokes
-// all of their sessions except keepSessionID. Both happen or neither does, so a
-// changed password never leaves the other sessions signed in.
-func (s *Store) SetUserPassword(id uint, passwordHash, keepSessionID string) error {
+// all of their sessions and API tokens except keep. Both happen or neither does,
+// so a changed password never leaves anything else signed in.
+func (s *Store) SetUserPassword(id uint, passwordHash string, keep credential) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		res := tx.Model(&User{}).Where("id = ?", id).Update("password_hash", passwordHash)
 		if res.Error != nil {
@@ -308,7 +314,7 @@ func (s *Store) SetUserPassword(id uint, passwordHash, keepSessionID string) err
 		if res.RowsAffected == 0 {
 			return ErrNotFound
 		}
-		return deleteOtherUserSessions(tx, id, keepSessionID)
+		return deleteOtherUserSessions(tx, id, keep)
 	})
 }
 
@@ -446,9 +452,29 @@ type userListFilter struct {
 }
 
 func (s *Store) ListUsersWithCardsFiltered(filter userListFilter) ([]User, error) {
-	q := s.db.Preload("Cards")
+	var users []User
+	err := s.filteredUsers(filter).Preload("Cards").Order("created_at asc").Find(&users).Error
+	return users, err
+}
+
+// ListUsersPage is ListUsersWithCardsFiltered for one page. It also returns the
+// total count for the filter.
+func (s *Store) ListUsersPage(filter userListFilter, limit, offset int) ([]User, int64, error) {
+	var total int64
+	if err := s.filteredUsers(filter).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var users []User
+	err := s.filteredUsers(filter).Preload("Cards").Order("created_at asc, id asc").
+		Limit(limit).Offset(offset).Find(&users).Error
+	return users, total, err
+}
+
+func (s *Store) filteredUsers(filter userListFilter) *gorm.DB {
+	q := s.db.Model(&User{})
 	if filter.Search != "" {
-		q = q.Where("LOWER(email) LIKE ?", "%"+strings.ToLower(filter.Search)+"%")
+		// Not LIKE, which would treat _ and % in an email as wildcards.
+		q = q.Where("INSTR(LOWER(email), ?) > 0", strings.ToLower(filter.Search))
 	}
 	switch filter.Status {
 	case "active":
@@ -468,16 +494,26 @@ func (s *Store) ListUsersWithCardsFiltered(filter userListFilter) ([]User, error
 	case "scheduled":
 		q = q.Where("permanent_access = ?", false)
 	}
-
-	var users []User
-	err := q.Order("created_at asc").Find(&users).Error
-	return users, err
+	return q
 }
 
 func (s *Store) CardsByUser(userID uint) ([]Card, error) {
 	var cards []Card
 	err := s.db.Where("user_id = ?", userID).Order("created_at asc").Find(&cards).Error
 	return cards, err
+}
+
+// UserCard returns a card only if it belongs to the given user.
+func (s *Store) UserCard(userID, cardID uint) (*Card, error) {
+	var card Card
+	err := s.db.Where("id = ? AND user_id = ?", cardID, userID).First(&card).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &card, nil
 }
 
 // CreateCard inserts a card. The raw UID is normalized, hashed for lookups,
@@ -688,6 +724,7 @@ func (s *Store) CountUsers() (int64, error) {
 // It intentionally contains only the safe UID prefix, never the stored hash.
 type CardReadView struct {
 	ID            uint
+	UserID        *uint // nil if the card was unknown
 	CardUIDPrefix string
 	Email         string // empty if the card was unknown
 	Accepted      bool
@@ -699,6 +736,7 @@ type CardReadView struct {
 // CardUIDPrefix is nil for remote and manual opens.
 type EntryView struct {
 	ID            uint
+	UserID        *uint  // nil if the person is not known
 	Email         string // empty if the person is not known
 	CardUIDPrefix *string
 	Source        string
@@ -714,6 +752,11 @@ type logFilter struct {
 }
 
 func (f logFilter) active() bool { return f != logFilter{} }
+
+// validRange reports whether the end, if there is one, is later than the start.
+func (f logFilter) validRange() bool {
+	return f.From.IsZero() || f.Until.IsZero() || f.Until.After(f.From)
+}
 
 // where applies the filters that both log tables share. Timestamps are stored
 // as UTC text, so the bounds must be UTC for the comparison to be correct.
@@ -748,7 +791,7 @@ func (s *Store) entryLog(filter logFilter) *gorm.DB {
 func scanCardReads(q *gorm.DB) ([]CardReadView, error) {
 	var views []CardReadView
 	err := q.
-		Select("card_reads.id AS id, card_reads.card_uid_prefix AS card_uid_prefix, card_reads.accepted AS accepted, card_reads.source AS source, card_reads.created_at AS created_at, users.email AS email").
+		Select("card_reads.id AS id, card_reads.user_id AS user_id, card_reads.card_uid_prefix AS card_uid_prefix, card_reads.accepted AS accepted, card_reads.source AS source, card_reads.created_at AS created_at, users.email AS email").
 		Joins("LEFT JOIN users ON users.id = card_reads.user_id").
 		Scan(&views).Error
 	return views, err
@@ -757,7 +800,7 @@ func scanCardReads(q *gorm.DB) ([]CardReadView, error) {
 func scanEntries(q *gorm.DB) ([]EntryView, error) {
 	var views []EntryView
 	err := q.
-		Select("entries.id AS id, entries.card_uid_prefix AS card_uid_prefix, entries.source AS source, entries.created_at AS created_at, users.email AS email").
+		Select("entries.id AS id, entries.user_id AS user_id, entries.card_uid_prefix AS card_uid_prefix, entries.source AS source, entries.created_at AS created_at, users.email AS email").
 		Joins("LEFT JOIN users ON users.id = entries.user_id").
 		Scan(&views).Error
 	return views, err
@@ -864,18 +907,26 @@ func (s *Store) DeleteSession(sessionID string) error {
 	return s.db.Delete(&Session{}, "id = ?", sessionID).Error
 }
 
-func (s *Store) DeleteUserSessions(userID uint) error {
-	return s.db.Delete(&Session{}, "user_id = ?", userID).Error
+// credential identifies what a request was made with: a web session or an API
+// token. The zero value is neither.
+type credential struct {
+	sessionID string
+	tokenID   uint
 }
 
-// DeleteOtherUserSessions revokes all of the user's sessions except
-// keepSessionID.
-func (s *Store) DeleteOtherUserSessions(userID uint, keepSessionID string) error {
-	return deleteOtherUserSessions(s.db, userID, keepSessionID)
+// DeleteOtherUserSessions revokes all of the user's sessions and API tokens
+// except keep.
+func (s *Store) DeleteOtherUserSessions(userID uint, keep credential) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		return deleteOtherUserSessions(tx, userID, keep)
+	})
 }
 
-func deleteOtherUserSessions(db *gorm.DB, userID uint, keepSessionID string) error {
-	return db.Delete(&Session{}, "user_id = ? AND id <> ?", userID, keepSessionID).Error
+func deleteOtherUserSessions(tx *gorm.DB, userID uint, keep credential) error {
+	if err := tx.Delete(&Session{}, "user_id = ? AND id <> ?", userID, keep.sessionID).Error; err != nil {
+		return err
+	}
+	return tx.Delete(&APIToken{}, "user_id = ? AND id <> ?", userID, keep.tokenID).Error
 }
 
 func (s *Store) CreateCardRead(r *CardRead) error {

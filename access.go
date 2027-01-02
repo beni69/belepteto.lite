@@ -9,7 +9,10 @@ import (
 	"time"
 )
 
-var ErrDoorAccessDenied = errors.New("door access denied")
+var (
+	ErrDoorAccessDenied = errors.New("door access denied")
+	ErrPairingBusy      = errors.New("the reader is busy with another pairing")
+)
 
 // PairingState is the lifecycle of the single global pairing session.
 type PairingState string
@@ -152,18 +155,19 @@ func (a *AccessService) Close() {
 // StartPairing begins a pairing session in which userID adds a card to their own
 // account. It is denied if the card policy does not allow that. If a session for
 // another account is already active, the request is rejected as busy. If one for
-// this account is active, it simply continues.
-func (a *AccessService) StartPairing(userID uint) {
-	a.startPairing(pairingSession{userID: userID})
+// this account is active, it simply continues. The error is also kept as the
+// user's pairing status.
+func (a *AccessService) StartPairing(userID uint) error {
+	return a.startPairing(pairingSession{userID: userID})
 }
 
 // StartAdminPairing is StartPairing on behalf of an administrator, for whom only
 // the active-card limit applies.
-func (a *AccessService) StartAdminPairing(userID uint) {
-	a.startPairing(pairingSession{userID: userID, byAdmin: true})
+func (a *AccessService) StartAdminPairing(userID uint) error {
+	return a.startPairing(pairingSession{userID: userID, byAdmin: true})
 }
 
-func (a *AccessService) startPairing(session pairingSession) {
+func (a *AccessService) startPairing(session pairingSession) error {
 	userID := session.userID
 
 	// A double click, a reload, or a second tab can start the same pairing
@@ -172,12 +176,12 @@ func (a *AccessService) startPairing(session pairingSession) {
 	active := a.pairing != nil && a.pairing.userID == userID
 	a.mu.Unlock()
 	if active {
-		return
+		return nil
 	}
 
 	if err := a.store.CheckCardPairing(userID, session.byAdmin); err != nil {
 		a.setResult(userID, a.pairingFailure(err))
-		return
+		return err
 	}
 
 	a.mu.Lock()
@@ -185,10 +189,10 @@ func (a *AccessService) startPairing(session pairingSession) {
 		own := a.pairing.userID == userID // started since the check above
 		a.mu.Unlock()
 		if own {
-			return
+			return nil
 		}
 		a.setResult(userID, PairingStatus{State: PairingBusy, Message: "The reader is busy with another pairing. Try again shortly."})
-		return
+		return ErrPairingBusy
 	}
 	a.pairing = &session
 	a.lastResult[userID] = PairingStatus{State: PairingWaiting, Message: "Waiting for a card swipe…"}
@@ -199,6 +203,7 @@ func (a *AccessService) startPairing(session pairingSession) {
 		a.logger.Error("publish alternativeColorOn", "err", err)
 	}
 	a.logger.Info("pairing started", "user", userID)
+	return nil
 }
 
 // pairingFailure describes why a card could not be paired.

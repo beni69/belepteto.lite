@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type adminUserView struct {
@@ -70,42 +71,28 @@ func (s *server) handleAdminUserList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleAdminUserCreate(w http.ResponseWriter, r *http.Request) {
-	email := strings.TrimSpace(r.FormValue("email"))
-	password := r.FormValue("password")
 	admin := r.FormValue("admin") != ""
 	// Simple mode has no scheduled-only users, so its form has no such switch.
 	permanentAccess := !s.advanced || r.FormValue("permanent_access") == "on"
 
-	if email == "" || password == "" {
-		s.renderUserCreateResult(w, "", "Email and password are required.")
-		return
-	}
-
-	hash, err := HashPassword(password)
+	user, err := s.createUser(userFromContext(r.Context()), r.FormValue("email"), r.FormValue("password"), admin, permanentAccess)
 	if err != nil {
-		s.logger.Error("hash password", "err", err)
-		s.renderUserCreateResult(w, "", "Could not prepare the user's password.")
-		return
-	}
-
-	err = s.store.CreateUserWithAccess(&User{
-		Email:        email,
-		PasswordHash: hash,
-		Admin:        admin,
-		Active:       true,
-	}, permanentAccess)
-	if errors.Is(err, ErrDuplicate) {
-		s.renderUserCreateResult(w, "", "A user with that email already exists.")
-		return
-	}
-	if err != nil {
-		s.logger.Error("create user", "err", err)
-		s.renderUserCreateResult(w, "", "Could not create the user.")
+		switch {
+		case errors.Is(err, ErrMissingField):
+			s.renderUserCreateResult(w, "", "Email and password are required.")
+		case errors.Is(err, bcrypt.ErrPasswordTooLong):
+			s.renderUserCreateResult(w, "", "The password is too long.")
+		case errors.Is(err, ErrDuplicate):
+			s.renderUserCreateResult(w, "", "A user with that email already exists.")
+		default:
+			s.logger.Error("create user", "err", err)
+			s.renderUserCreateResult(w, "", "Could not create the user.")
+		}
 		return
 	}
 
 	w.Header().Set("HX-Trigger", "user-created")
-	s.renderUserCreateResult(w, "User registered: "+email, "")
+	s.renderUserCreateResult(w, "User registered: "+user.Email, "")
 }
 
 func (s *server) renderUserCreateResult(w http.ResponseWriter, success, errorMessage string) {
@@ -159,13 +146,11 @@ func (s *server) handleAdminUserSetAdmin(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "admin must be true or false", http.StatusBadRequest)
 		return
 	}
-	if me := userFromContext(r.Context()); me != nil && me.ID == uint(id) {
-		http.Error(w, "you cannot change your own admin role", http.StatusBadRequest)
-		return
-	}
 
-	if err := s.store.SetUserAdmin(uint(id), admin); err != nil {
+	if err := s.changeUserAdmin(userFromContext(r.Context()), uint(id), admin); err != nil {
 		switch {
+		case errors.Is(err, ErrOwnAdminRole):
+			http.Error(w, err.Error(), http.StatusBadRequest)
 		case errors.Is(err, ErrNotFound):
 			http.Error(w, "user not found", http.StatusNotFound)
 		case errors.Is(err, ErrLastAdmin):
@@ -189,7 +174,7 @@ func (s *server) handleAdminUserPairStart(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	s.access.StartAdminPairing(user.ID)
+	_ = s.access.StartAdminPairing(user.ID) // the pairing status shows any error
 	s.renderAdminPairStatus(w, user.ID)
 }
 
@@ -289,7 +274,7 @@ func (s *server) handleAdminCardRelabel(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	if err := s.store.RelabelUserCard(userID, cardID, strings.TrimSpace(r.FormValue("label"))); err != nil {
+	if err := s.relabelCard(userID, cardID, r.FormValue("label")); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			http.Error(w, "card not found", http.StatusNotFound)
 			return
@@ -306,8 +291,7 @@ func (s *server) handleAdminCardDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	card, err := s.store.DeleteUserCard(userID, cardID)
-	if err != nil {
+	if err := s.removeCard(userID, cardID, true); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			http.Error(w, "card not found", http.StatusNotFound)
 			return
@@ -316,7 +300,6 @@ func (s *server) handleAdminCardDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	s.dbsync.RevokeCard(card)
 	s.renderAdminUserCards(w, userID, "")
 }
 
@@ -333,8 +316,7 @@ func (s *server) setAdminUserCardActive(w http.ResponseWriter, r *http.Request, 
 	if !ok {
 		return
 	}
-	card, err := s.store.SetAdminUserCardActive(userID, cardID, active)
-	if err != nil {
+	if err := s.changeCardActive(userID, cardID, active, true); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			http.Error(w, "card not found", http.StatusNotFound)
 			return
@@ -346,11 +328,6 @@ func (s *server) setAdminUserCardActive(w http.ResponseWriter, r *http.Request, 
 		s.logger.Error("set admin card active", "user", userID, "card", cardID, "active", active, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
-	}
-	// A suspended card must also leave the controller's offline list. Adding it
-	// back after reactivation waits for the next reconcile.
-	if !active {
-		s.dbsync.RevokeCard(card)
 	}
 	s.renderAdminUserCards(w, userID, "")
 }
@@ -385,16 +362,11 @@ func (s *server) setUserActive(w http.ResponseWriter, r *http.Request, active bo
 		return
 	}
 
-	// Guard: an admin cannot deactivate themselves (would lock out the acting
-	// session mid-request and is almost always a mistake).
-	if !active {
-		if me := userFromContext(r.Context()); me != nil && me.ID == uint(id) {
-			http.Error(w, "you cannot deactivate your own account", http.StatusBadRequest)
+	if err := s.changeUserActive(userFromContext(r.Context()), uint(id), active); err != nil {
+		if errors.Is(err, ErrOwnDeactivation) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-	}
-
-	if err := s.store.SetUserActive(uint(id), active); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			http.Error(w, "user not found", http.StatusNotFound)
 			return
@@ -402,15 +374,6 @@ func (s *server) setUserActive(w http.ResponseWriter, r *http.Request, active bo
 		s.logger.Error("set user active", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
-	}
-
-	// Deactivation forces logout by removing the user's sessions and removes
-	// the user's cards from the controller's offline list.
-	if !active {
-		s.dbsync.RevokeUserCards(uint(id))
-		if err := s.store.DeleteUserSessions(uint(id)); err != nil {
-			s.logger.Error("delete user sessions", "err", err)
-		}
 	}
 
 	w.Header().Set("HX-Trigger", "user-updated")

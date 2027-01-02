@@ -281,7 +281,8 @@ func reservedCallbackPath(path string) bool {
 		path == "/manifest.webmanifest" {
 		return true
 	}
-	return strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/htmx/")
+	return strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/htmx/") ||
+		path == apiBasePath || strings.HasPrefix(path, apiBasePath+"/")
 }
 
 func containsString(values []string, want string) bool {

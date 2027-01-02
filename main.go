@@ -27,6 +27,7 @@ type config struct {
 	externalAPIAccessToken string
 	advancedMode           string
 	metricsToken           string
+	apiAllowedOrigins      string
 	sso                    ssoConfig
 }
 
@@ -41,6 +42,7 @@ func loadConfig() config {
 		externalAPIAccessToken: strings.TrimSpace(os.Getenv("EXTERNAL_API_ACCESS_TOKEN")),
 		advancedMode:           os.Getenv(advancedModeEnv),
 		metricsToken:           strings.TrimSpace(os.Getenv("BELEPTETO_METRICS_TOKEN")),
+		apiAllowedOrigins:      os.Getenv(apiAllowedOriginsEnv),
 		sso: ssoConfig{
 			issuerURL:       os.Getenv("ISSUER_URL"),
 			wellKnownURL:    os.Getenv("WELL_KNOWN_URL"),
@@ -131,6 +133,10 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	apiOrigins, err := parseAPIOrigins(cfg.apiAllowedOrigins)
+	if err != nil {
+		return err
+	}
 
 	store, err := OpenStore(cfg.dbPath)
 	if err != nil {
@@ -144,7 +150,7 @@ func run(logger *slog.Logger) error {
 	}
 	logger.Info("app mode", "advanced", advanced, "requested", advancedRequested)
 	if !advanced && cfg.externalAPIAccessToken != "" {
-		logger.Warn("EXTERNAL_API_ACCESS_TOKEN is set, but the external access API is only available in advanced mode",
+		logger.Warn("EXTERNAL_API_ACCESS_TOKEN is set, but the access-grant-sets API is only available in advanced mode",
 			"enable_with", advancedModeEnv+"=true")
 	}
 
@@ -196,7 +202,7 @@ func run(logger *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              cfg.httpAddr,
-		Handler:           newRouter(logger, tmpl, store, access, dbsync, cfg.externalAPIAccessToken, sso, advanced, metrics.Handler(cfg.metricsToken)),
+		Handler:           newRouter(logger, tmpl, store, access, dbsync, cfg.externalAPIAccessToken, sso, advanced, metrics.Handler(cfg.metricsToken), apiOrigins...),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

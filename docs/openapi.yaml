@@ -1,0 +1,1394 @@
+openapi: 3.1.0
+info:
+  title: beléptető.lite API
+  version: "1"
+  summary: Everything the web UI can do, as JSON.
+  description: |
+    See [docs/api.md](https://github.com/beni69/belepteto.lite/blob/main/docs/api.md)
+    for a guide with examples, including authentication, scopes, pairing, and the
+    compatibility policy.
+
+    Operations tagged **Administration** accept an administrator's token or an API
+    client with the scope named in `x-required-scope`. Operations marked
+    `x-advanced-mode` answer `404 advanced_mode_required` in simple mode.
+  license:
+    name: See repository
+    url: https://github.com/beni69/belepteto.lite
+servers:
+  - url: /api/v1
+security:
+  - token: []
+tags:
+  - name: Instance
+    description: Public facts about the server.
+  - name: Account
+    description: The signed-in user's own account. Not available to API clients.
+  - name: Administration
+    description: People, cards, card settings, logs, and API clients.
+  - name: Time-limited access
+    description: Advanced mode only.
+  - name: Access snapshots
+    description: Synchronization with one external system. Advanced mode only.
+
+paths:
+  /openapi.yaml:
+    get:
+      tags: [Instance]
+      operationId: getSpecification
+      summary: Get this specification
+      security: []
+      responses:
+        "200":
+          description: The OpenAPI specification
+          content:
+            application/yaml: {schema: {type: string}}
+  /instance:
+    get:
+      tags: [Instance]
+      operationId: getInstance
+      summary: Get the mode, version, and sign-in options
+      security: []
+      responses:
+        "200":
+          description: Facts that clients can adapt their UI to
+          content:
+            application/json: {schema: {$ref: "#/components/schemas/Instance"}}
+
+  /auth/token:
+    post:
+      tags: [Account]
+      operationId: signIn
+      summary: Sign in with a password and get a personal token
+      description: |
+        Limited to 10 failed attempts per email in 15 minutes. SSO users create a
+        token on the web UI's home page.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: {type: string}
+                password: {type: string, format: password}
+                name: {$ref: "#/components/schemas/CredentialName", default: API sign-in}
+                expires_in_days: {type: integer, minimum: 1, maximum: 365, default: 7}
+      responses:
+        "201":
+          description: The token. The secret is returned only once.
+          content:
+            application/json: {schema: {$ref: "#/components/schemas/CreatedToken"}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    delete:
+      tags: [Account]
+      operationId: signOut
+      summary: Sign out by revoking the token used for this request
+      responses:
+        "204": {$ref: "#/components/responses/Done"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /me:
+    get:
+      tags: [Account]
+      operationId: getMe
+      summary: Get the own profile, role, and effective card permissions
+      responses:
+        "200":
+          description: The signed-in user
+          content:
+            application/json: {schema: {$ref: "#/components/schemas/Me"}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /me/password:
+    put:
+      tags: [Account]
+      operationId: changePassword
+      summary: Change the own password
+      description: |
+        Signs out all web sessions and revokes all personal tokens except the one
+        used for this request. Limited to 10 failed attempts in 15 minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [current_password, new_password]
+              properties:
+                current_password: {type: string, format: password}
+                new_password: {type: string, format: password, description: At most 72 bytes}
+      responses:
+        "204": {$ref: "#/components/responses/Done"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /me/tokens:
+    get:
+      tags: [Account]
+      operationId: listMyTokens
+      summary: List the own personal tokens that have not expired
+      responses:
+        "200":
+          description: Tokens, newest first, without their secrets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/Token"}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /me/tokens/{id}:
+    parameters: [{$ref: "#/components/parameters/ID"}]
+    delete:
+      tags: [Account]
+      operationId: revokeMyToken
+      summary: Revoke one of the own personal tokens
+      responses:
+        "204": {$ref: "#/components/responses/Done"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /me/sessions/revoke-others:
+    post:
+      tags: [Account]
+      operationId: revokeMyOtherSessions
+      summary: Sign out everywhere else
+      description: Signs out all web sessions and revokes all personal tokens except the one used for this request.
+      responses:
+        "204": {$ref: "#/components/responses/Done"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /me/door:
+    get:
+      tags: [Account]
+      operationId: getMyDoorAccess
+      summary: Check whether the user may open the door now
+      responses:
+        "200":
+          description: The current door access
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [can_open]
+                properties:
+                  can_open: {type: boolean}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /me/door/open:
+    post:
+      tags: [Account]
+      operationId: openDoor
+      summary: Send a remote open request
+      description: |
+        Recorded in the entry log as a remote entry of the user. Limited to 10
+        requests per user in a minute.
+      responses:
+        "202":
+          description: The request was sent to the controller. This does not confirm that the door opened.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {const: requested}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503":
+          description: "`open_failed`: the request could not be sent"
+          content:
+            application/json: {schema: {$ref: "#/components/schemas/Error"}}
+  /me/cards:
+    get:
+      tags: [Account]
+      operationId: listMyCards
+      summary: List the own cards and the active card usage
+      responses:
+        "200": {$ref: "#/components/responses/Cards"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /me/cards/{cardID}:
+    parameters: [{$ref: "#/components/parameters/CardID"}]
+    patch:
+      tags: [Account]
+      operationId: labelMyCard
+      summary: Label an own card
+      description: Needs the `label` card permission.
+      requestBody: {$ref: "#/components/requestBodies/CardLabel"}
+      responses:
+        "200": {$ref: "#/components/responses/Card"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    delete:
+      tags: [Account]
+      operationId: removeMyCard
+      summary: Remove an own card
+      description: Needs the `remove` card permission. A card that an administrator suspended cannot be removed.
+      responses:
+        "204": {$ref: "#/components/responses/Done"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /me/cards/{cardID}/suspend:
+    parameters: [{$ref: "#/components/parameters/CardID"}]
+    post:
+      tags: [Account]
+      operationId: suspendMyCard
+      summary: Suspend an own card
+      description: Needs the `remove` card permission.
+      responses:
+        "200": {$ref: "#/components/responses/Card"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /me/cards/{cardID}/reactivate:
+    parameters: [{$ref: "#/components/parameters/CardID"}]
+    post:
+      tags: [Account]
+      operationId: reactivateMyCard
+      summary: Reactivate an own card
+      description: Needs the `remove` card permission. Only an administrator can reactivate a card that an administrator suspended.
+      responses:
+        "200": {$ref: "#/components/responses/Card"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /me/pairing:
+    get:
+      tags: [Account]
+      operationId: getMyPairing
+      summary: Follow the own card pairing
+      responses:
+        "200": {$ref: "#/components/responses/Pairing"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    post:
+      tags: [Account]
+      operationId: startMyPairing
+      summary: Start pairing a card to the own account
+      description: Needs the `pair` card permission. The next card presented within 10 seconds is paired.
+      responses:
+        "202": {$ref: "#/components/responses/Pairing"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /users:
+    get:
+      tags: [Administration]
+      operationId: listUsers
+      summary: List people, oldest first
+      x-required-scope: people:read
+      parameters:
+        - {name: search, in: query, description: Part of the email address, schema: {type: string}}
+        - {name: status, in: query, schema: {enum: [active, inactive, all], default: active}}
+        - {name: role, in: query, schema: {enum: [all, admin, user], default: all}}
+        - {name: access, in: query, schema: {enum: [all, always, scheduled], default: all}}
+        - {$ref: "#/components/parameters/Page"}
+        - {$ref: "#/components/parameters/PerPage"}
+      responses:
+        "200":
+          description: One page of people
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: "#/components/schemas/PageInfo"}
+                  - type: object
+                    required: [items]
+                    properties:
+                      items: {type: array, items: {$ref: "#/components/schemas/User"}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    post:
+      tags: [Administration]
+      operationId: createUser
+      summary: Register a person
+      description: |
+        API clients cannot create administrators (`admin_account`) or set a password
+        (`password_not_allowed`). In advanced mode they also need `access:write` to
+        create a person who is always allowed, which is the default
+        (`insufficient_scope`).
+      x-required-scope: people:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: {type: string}
+                password:
+                  type: string
+                  format: password
+                  description: |
+                    At most 72 bytes. Required for administrators and not allowed for
+                    API clients. A person without a password can only sign in with SSO.
+                admin: {type: boolean, default: false}
+                permanent_access:
+                  type: boolean
+                  default: true
+                  description: False allows entry only during listed times. Must be true in simple mode.
+      responses:
+        "201": {$ref: "#/components/responses/User"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /users/{id}:
+    parameters: [{$ref: "#/components/parameters/ID"}]
+    get:
+      tags: [Administration]
+      operationId: getUser
+      summary: Get a person
+      x-required-scope: people:read
+      responses:
+        "200": {$ref: "#/components/responses/User"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /users/{id}/activate:
+    parameters: [{$ref: "#/components/parameters/ID"}]
+    post:
+      tags: [Administration]
+      operationId: activateUser
+      summary: Activate a person
+      description: API clients cannot activate administrators.
+      x-required-scope: people:write
+      responses: &userChange
+        "200": {$ref: "#/components/responses/User"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /users/{id}/deactivate:
+    parameters: [{$ref: "#/components/parameters/ID"}]
+    post:
+      tags: [Administration]
+      operationId: deactivateUser
+      summary: Deactivate a person
+      description: |
+        Signs the person out everywhere, revokes their personal tokens, and removes
+        their cards from the controller's offline list. Administrators cannot
+        deactivate themselves, and API clients cannot deactivate administrators.
+      x-required-scope: people:write
+      responses: *userChange
+  /users/{id}/admin:
+    parameters: [{$ref: "#/components/parameters/ID"}]
+    put:
+      tags: [Administration]
+      operationId: setUserAdmin
+      summary: Grant or revoke the administrator role
+      description: Administrators only. The own role and the last active administrator cannot be changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [admin]
+              properties:
+                admin: {type: boolean}
+      responses: &userChangeWithBody
+        "200": {$ref: "#/components/responses/User"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /users/{id}/access:
+    parameters: [{$ref: "#/components/parameters/ID"}]
+    put:
+      tags: [Time-limited access]
+      operationId: setUserAccess
+      summary: Switch a person between always allowed and scheduled only
+      x-required-scope: access:write
+      x-advanced-mode: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [permanent_access]
+              properties:
+                permanent_access: {type: boolean}
+      responses: *userChangeWithBody
+  /users/{id}/cards:
+    parameters: [{$ref: "#/components/parameters/ID"}]
+    get:
+      tags: [Administration]
+      operationId: listUserCards
+      summary: List a person's cards and active card usage
+      x-required-scope: cards:read
+      responses:
+        "200": {$ref: "#/components/responses/Cards"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /users/{id}/cards/{cardID}:
+    parameters: [{$ref: "#/components/parameters/ID"}, {$ref: "#/components/parameters/CardID"}]
+    patch:
+      tags: [Administration]
+      operationId: labelUserCard
+      summary: Label a person's card
+      x-required-scope: cards:write
+      requestBody: {$ref: "#/components/requestBodies/CardLabel"}
+      responses:
+        "200": {$ref: "#/components/responses/Card"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    delete:
+      tags: [Administration]
+      operationId: unpairUserCard
+      summary: Unpair a person's card
+      x-required-scope: cards:write
+      responses:
+        "204": {$ref: "#/components/responses/Done"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /users/{id}/cards/{cardID}/suspend:
+    parameters: [{$ref: "#/components/parameters/ID"}, {$ref: "#/components/parameters/CardID"}]
+    post:
+      tags: [Administration]
+      operationId: suspendUserCard
+      summary: Suspend a person's card
+      description: The owner cannot reactivate or remove the card afterwards.
+      x-required-scope: cards:write
+      responses: &cardChange
+        "200": {$ref: "#/components/responses/Card"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /users/{id}/cards/{cardID}/reactivate:
+    parameters: [{$ref: "#/components/parameters/ID"}, {$ref: "#/components/parameters/CardID"}]
+    post:
+      tags: [Administration]
+      operationId: reactivateUserCard
+      summary: Reactivate a person's card
+      x-required-scope: cards:write
+      responses: *cardChange
+  /users/{id}/pairing:
+    parameters: [{$ref: "#/components/parameters/ID"}]
+    get:
+      tags: [Administration]
+      operationId: getUserPairing
+      summary: Follow the card pairing of a person
+      x-required-scope: cards:read
+      responses:
+        "200": {$ref: "#/components/responses/Pairing"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    post:
+      tags: [Administration]
+      operationId: startUserPairing
+      summary: Start pairing a card to a person
+      description: The person's card permissions do not apply, but the active card limit does.
+      x-required-scope: cards:write
+      responses:
+        "202": {$ref: "#/components/responses/Pairing"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /users/{id}/card-permissions:
+    parameters: [{$ref: "#/components/parameters/ID"}]
+    get:
+      tags: [Administration]
+      operationId: getUserCardPermissions
+      summary: Get a person's card permission overrides
+      x-required-scope: card-policy:read
+      responses:
+        "200": {$ref: "#/components/responses/UserCardPermissions"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    put:
+      tags: [Administration]
+      operationId: setUserCardPermissions
+      summary: Replace a person's card permission overrides
+      x-required-scope: card-policy:write
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: "#/components/schemas/CardOverrides"}}
+      responses:
+        "200": {$ref: "#/components/responses/UserCardPermissions"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /card-policy:
+    get:
+      tags: [Administration]
+      operationId: getCardPolicy
+      summary: Get the role defaults and the active card limit
+      x-required-scope: card-policy:read
+      responses:
+        "200": {$ref: "#/components/responses/CardPolicy"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    put:
+      tags: [Administration]
+      operationId: setCardPolicy
+      summary: Replace the role defaults and the active card limit
+      description: Existing cards are never changed.
+      x-required-scope: card-policy:write
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: "#/components/schemas/CardPolicy"}}
+      responses:
+        "200": {$ref: "#/components/responses/CardPolicy"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /logs/entries:
+    get:
+      tags: [Administration]
+      operationId: listEntries
+      summary: List authorized entries and remote open requests, newest first
+      x-required-scope: logs:read
+      parameters:
+        - {$ref: "#/components/parameters/LogUser"}
+        - {$ref: "#/components/parameters/From"}
+        - {$ref: "#/components/parameters/Until"}
+        - {$ref: "#/components/parameters/Page"}
+        - {$ref: "#/components/parameters/PerPage"}
+      responses:
+        "200":
+          description: One page of the entry log
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: "#/components/schemas/PageInfo"}
+                  - type: object
+                    required: [items]
+                    properties:
+                      items: {type: array, items: {$ref: "#/components/schemas/Entry"}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /logs/entries.csv:
+    get:
+      tags: [Administration]
+      operationId: exportEntries
+      summary: Export every matching entry as CSV
+      x-required-scope: logs:read
+      parameters:
+        - {$ref: "#/components/parameters/LogUser"}
+        - {$ref: "#/components/parameters/From"}
+        - {$ref: "#/components/parameters/Until"}
+      responses:
+        "200": {$ref: "#/components/responses/CSV"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /logs/card-reads:
+    get:
+      tags: [Administration]
+      operationId: listCardReads
+      summary: List every card presented to the reader, newest first
+      x-required-scope: logs:read
+      parameters:
+        - {$ref: "#/components/parameters/LogUser"}
+        - {$ref: "#/components/parameters/Result"}
+        - {$ref: "#/components/parameters/From"}
+        - {$ref: "#/components/parameters/Until"}
+        - {$ref: "#/components/parameters/Page"}
+        - {$ref: "#/components/parameters/PerPage"}
+      responses:
+        "200":
+          description: One page of the card read log
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: "#/components/schemas/PageInfo"}
+                  - type: object
+                    required: [items]
+                    properties:
+                      items: {type: array, items: {$ref: "#/components/schemas/CardRead"}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /logs/card-reads.csv:
+    get:
+      tags: [Administration]
+      operationId: exportCardReads
+      summary: Export every matching card read as CSV
+      x-required-scope: logs:read
+      parameters:
+        - {$ref: "#/components/parameters/LogUser"}
+        - {$ref: "#/components/parameters/Result"}
+        - {$ref: "#/components/parameters/From"}
+        - {$ref: "#/components/parameters/Until"}
+      responses:
+        "200": {$ref: "#/components/responses/CSV"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /api-clients:
+    get:
+      tags: [Administration]
+      operationId: listAPIClients
+      summary: List API clients
+      description: Administrators only. Includes expired clients.
+      responses:
+        "200":
+          description: API clients, newest first, without their secrets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/APIClient"}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    post:
+      tags: [Administration]
+      operationId: createAPIClient
+      summary: Create an API client
+      description: Administrators only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, scopes]
+              properties:
+                name: {$ref: "#/components/schemas/CredentialName"}
+                scopes: {type: array, minItems: 1, items: {$ref: "#/components/schemas/Scope"}}
+                expires_in_days:
+                  type: integer
+                  minimum: 1
+                  maximum: 365
+                  description: Without it, the client works until it is revoked.
+      responses:
+        "201":
+          description: The API client. The secret is returned only once.
+          content:
+            application/json: {schema: {$ref: "#/components/schemas/CreatedAPIClient"}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /api-clients/{id}:
+    parameters: [{$ref: "#/components/parameters/ID"}]
+    delete:
+      tags: [Administration]
+      operationId: revokeAPIClient
+      summary: Revoke an API client
+      description: Administrators only.
+      responses:
+        "204": {$ref: "#/components/responses/Done"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /access-grants:
+    get:
+      tags: [Time-limited access]
+      operationId: listAccessGrants
+      summary: List current and upcoming entry windows
+      x-required-scope: access:read
+      x-advanced-mode: true
+      parameters:
+        - {$ref: "#/components/parameters/Page"}
+        - {$ref: "#/components/parameters/PerPage"}
+      responses:
+        "200":
+          description: One page of entry windows
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: "#/components/schemas/PageInfo"}
+                  - type: object
+                    required: [items]
+                    properties:
+                      items: {type: array, items: {$ref: "#/components/schemas/AccessGrant"}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    post:
+      tags: [Time-limited access]
+      operationId: createAccessGrant
+      summary: Add an entry window
+      description: Does not change whether the person is always allowed.
+      x-required-scope: access:write
+      x-advanced-mode: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [user_id, valid_from, valid_until]
+              properties:
+                user_id: {type: integer}
+                valid_from: {type: string, format: date-time, description: Inclusive}
+                valid_until: {type: string, format: date-time, description: Exclusive}
+      responses:
+        "201":
+          description: The entry window
+          content:
+            application/json: {schema: {$ref: "#/components/schemas/AccessGrant"}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "422": {$ref: "#/components/responses/UnknownUser"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /access-grants/{id}:
+    parameters: [{$ref: "#/components/parameters/ID"}]
+    delete:
+      tags: [Time-limited access]
+      operationId: revokeAccessGrant
+      summary: Revoke an entry window
+      x-required-scope: access:write
+      x-advanced-mode: true
+      responses:
+        "204": {$ref: "#/components/responses/Done"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /recurring-schedules:
+    get:
+      tags: [Time-limited access]
+      operationId: listRecurringSchedules
+      summary: List current and upcoming recurring schedules
+      x-required-scope: access:read
+      x-advanced-mode: true
+      parameters:
+        - {$ref: "#/components/parameters/Page"}
+        - {$ref: "#/components/parameters/PerPage"}
+      responses:
+        "200":
+          description: One page of recurring schedules
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: "#/components/schemas/PageInfo"}
+                  - type: object
+                    required: [items]
+                    properties:
+                      items: {type: array, items: {$ref: "#/components/schemas/RecurringSchedule"}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+    post:
+      tags: [Time-limited access]
+      operationId: createRecurringSchedule
+      summary: Add a recurring schedule
+      x-required-scope: access:write
+      x-advanced-mode: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [user_id, days_of_week, start_time, end_time, from_date, to_date, time_zone]
+              properties:
+                user_id: {type: integer}
+                days_of_week: {$ref: "#/components/schemas/DaysOfWeek"}
+                start_time: {$ref: "#/components/schemas/ClockTime"}
+                end_time: {$ref: "#/components/schemas/ClockTime"}
+                from_date: {type: string, format: date}
+                to_date: {type: string, format: date}
+                time_zone: {type: string, example: Europe/Budapest}
+      responses:
+        "201":
+          description: The recurring schedule
+          content:
+            application/json: {schema: {$ref: "#/components/schemas/RecurringSchedule"}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "422": {$ref: "#/components/responses/UnknownUser"}
+        "500": {$ref: "#/components/responses/InternalError"}
+  /recurring-schedules/{id}:
+    parameters: [{$ref: "#/components/parameters/ID"}]
+    delete:
+      tags: [Time-limited access]
+      operationId: revokeRecurringSchedule
+      summary: Revoke a recurring schedule
+      x-required-scope: access:write
+      x-advanced-mode: true
+      responses:
+        "204": {$ref: "#/components/responses/Done"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+
+  /access-grant-sets:
+    get:
+      tags: [Access snapshots]
+      operationId: getAccessGrantSet
+      summary: Read the last applied snapshot of a scope
+      x-advanced-mode: true
+      security:
+        - externalAccessToken: []
+      parameters:
+        - {name: source, in: query, required: true, schema: {type: string}}
+        - {name: scope_ref, in: query, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The applied snapshot
+          content:
+            application/json: {schema: {$ref: "#/components/schemas/AccessGrantSetState"}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/ExternalUnauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/ExternalDisabled"}
+    put:
+      tags: [Access snapshots]
+      operationId: replaceAccessGrantSet
+      summary: Replace the complete desired list of a scope
+      description: |
+        Everything of the same source and scope that the snapshot leaves out is
+        revoked. Retrying the same revision with the same content is safe.
+      x-advanced-mode: true
+      security:
+        - externalAccessToken: []
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: "#/components/schemas/AccessGrantSet"}}
+      responses:
+        "200":
+          description: The snapshot was applied
+          content:
+            application/json: {schema: {$ref: "#/components/schemas/AccessGrantSetResult"}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/ExternalUnauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "422": {$ref: "#/components/responses/UnknownUser"}
+        "500": {$ref: "#/components/responses/InternalError"}
+        "503": {$ref: "#/components/responses/ExternalDisabled"}
+
+components:
+  securitySchemes:
+    token:
+      type: http
+      scheme: bearer
+      description: A user's personal token (`blt_…`) or an API client's secret (`blc_…`).
+    externalAccessToken:
+      type: http
+      scheme: bearer
+      description: The server's `EXTERNAL_API_ACCESS_TOKEN`. Not accepted by any other endpoint.
+
+  parameters:
+    ID: {name: id, in: path, required: true, schema: {type: integer, minimum: 1}}
+    CardID: {name: cardID, in: path, required: true, schema: {type: integer, minimum: 1}}
+    Page: {name: page, in: query, schema: {type: integer, minimum: 1, maximum: 1000000, default: 1}}
+    PerPage: {name: per_page, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+    LogUser: {name: user_id, in: query, schema: {type: integer, minimum: 1}}
+    Result: {name: result, in: query, schema: {enum: [accepted, denied]}}
+    From: {name: from, in: query, description: Inclusive start, schema: {type: string, format: date-time}}
+    Until: {name: until, in: query, description: Exclusive end, schema: {type: string, format: date-time}}
+
+  requestBodies:
+    CardLabel:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [label]
+            properties:
+              label: {type: string, description: An empty string clears the label.}
+
+  responses:
+    Done:
+      description: Done; the response has no body
+    Card:
+      description: The card
+      content:
+        application/json: {schema: {$ref: "#/components/schemas/Card"}}
+    Cards:
+      description: Cards, oldest first, and how many of them count toward the limit
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [items, usage]
+            properties:
+              items: {type: array, items: {$ref: "#/components/schemas/Card"}}
+              usage: {$ref: "#/components/schemas/CardUsage"}
+    CardPolicy:
+      description: The card policy
+      content:
+        application/json: {schema: {$ref: "#/components/schemas/CardPolicy"}}
+    UserCardPermissions:
+      description: The overrides, and the permissions that result from them and the role defaults
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [overrides, effective]
+            properties:
+              overrides: {$ref: "#/components/schemas/CardOverrides"}
+              effective: {$ref: "#/components/schemas/CardPermissions"}
+    Pairing:
+      description: The pairing status
+      content:
+        application/json: {schema: {$ref: "#/components/schemas/Pairing"}}
+    User:
+      description: The person
+      content:
+        application/json: {schema: {$ref: "#/components/schemas/User"}}
+    CSV:
+      description: Every matching record, newest first, in the format that the README describes
+      content:
+        text/csv: {schema: {type: string}}
+    BadRequest:
+      description: The request is invalid
+      content:
+        application/json: {schema: {$ref: "#/components/schemas/Error"}}
+    Unauthorized:
+      description: "`unauthorized`: the credential is missing, wrong, expired, or revoked; `invalid_credentials` when signing in"
+      content:
+        application/json: {schema: {$ref: "#/components/schemas/Error"}}
+    Forbidden:
+      description: The credential is valid but does not allow this
+      content:
+        application/json: {schema: {$ref: "#/components/schemas/Error"}}
+    NotFound:
+      description: "`not_found`, or `advanced_mode_required` in simple mode"
+      content:
+        application/json: {schema: {$ref: "#/components/schemas/Error"}}
+    Conflict:
+      description: The request conflicts with the current state
+      content:
+        application/json: {schema: {$ref: "#/components/schemas/Error"}}
+    TooLarge:
+      description: "`request_too_large`"
+      content:
+        application/json: {schema: {$ref: "#/components/schemas/Error"}}
+    UnknownUser:
+      description: "`unknown_user`: the request refers to a person who does not exist"
+      content:
+        application/json: {schema: {$ref: "#/components/schemas/Error"}}
+    RateLimited:
+      description: "`rate_limited`"
+      headers:
+        Retry-After: {description: Seconds to wait, schema: {type: integer}}
+      content:
+        application/json: {schema: {$ref: "#/components/schemas/Error"}}
+    InternalError:
+      description: "`internal_error`"
+      content:
+        application/json: {schema: {$ref: "#/components/schemas/Error"}}
+    ExternalUnauthorized:
+      description: The external access token is missing or wrong
+      content:
+        text/plain: {schema: {type: string}}
+    ExternalDisabled:
+      description: The server has no external access token configured
+      content:
+        text/plain: {schema: {type: string}}
+
+  schemas:
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error: {type: string, description: Stable machine-readable code}
+        message: {type: string, description: English text for people; it may change}
+    PageInfo:
+      type: object
+      required: [page, per_page, total]
+      properties:
+        page: {type: integer}
+        per_page: {type: integer}
+        total: {type: integer, description: Number of matching items on all pages}
+    Instance:
+      type: object
+      required: [version, advanced_mode, sso_enabled]
+      properties:
+        version: {type: string, description: "Release tag, or `dev`"}
+        advanced_mode: {type: boolean}
+        sso_enabled: {type: boolean}
+    CredentialName: {type: string, minLength: 1, maxLength: 100}
+    Token:
+      type: object
+      required: [id, name, current, expires_at, last_used_at, created_at]
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        current: {type: boolean, description: Whether this request was made with it}
+        expires_at: {type: string, format: date-time}
+        last_used_at: {type: [string, "null"], format: date-time, description: Accurate to about a minute}
+        created_at: {type: string, format: date-time}
+    CreatedToken:
+      type: object
+      required: [token, id, name, current, expires_at, last_used_at, created_at]
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        current: {type: boolean, description: Whether this request was made with it}
+        expires_at: {type: string, format: date-time}
+        last_used_at: {type: [string, "null"], format: date-time, description: Accurate to about a minute}
+        created_at: {type: string, format: date-time}
+        token: {type: string, description: "The secret, starting with `blt_`"}
+    Scope:
+      enum:
+        - people:read
+        - people:write
+        - cards:read
+        - cards:write
+        - card-policy:read
+        - card-policy:write
+        - logs:read
+        - access:read
+        - access:write
+    APIClient:
+      type: object
+      required: [id, name, scopes, created_by_user_id, expires_at, last_used_at, created_at]
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        scopes: {type: array, items: {$ref: "#/components/schemas/Scope"}}
+        created_by_user_id: {type: integer}
+        expires_at: {type: [string, "null"], format: date-time}
+        last_used_at: {type: [string, "null"], format: date-time}
+        created_at: {type: string, format: date-time}
+    CreatedAPIClient:
+      type: object
+      required: [token, id, name, scopes, created_by_user_id, expires_at, last_used_at, created_at]
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        scopes: {type: array, items: {$ref: "#/components/schemas/Scope"}}
+        created_by_user_id: {type: integer}
+        expires_at: {type: [string, "null"], format: date-time}
+        last_used_at: {type: [string, "null"], format: date-time}
+        created_at: {type: string, format: date-time}
+        token: {type: string, description: "The secret, starting with `blc_`"}
+    User:
+      type: object
+      required: [id, email, admin, active, permanent_access, card_permissions, card_usage, created_at]
+      properties:
+        id: {type: integer}
+        email: {type: string}
+        admin: {type: boolean}
+        active: {type: boolean}
+        permanent_access: {type: boolean, description: False allows entry only during listed times}
+        card_permissions: {$ref: "#/components/schemas/CardPermissions"}
+        card_usage: {$ref: "#/components/schemas/CardUsage"}
+        created_at: {type: string, format: date-time}
+    Me:
+      type: object
+      required: [id, email, admin, active, permanent_access, card_permissions, card_usage, created_at, sso_issuer]
+      properties:
+        id: {type: integer}
+        email: {type: string}
+        admin: {type: boolean}
+        active: {type: boolean}
+        permanent_access: {type: boolean, description: False allows entry only during listed times}
+        card_permissions: {$ref: "#/components/schemas/CardPermissions"}
+        card_usage: {$ref: "#/components/schemas/CardUsage"}
+        created_at: {type: string, format: date-time}
+        sso_issuer: {type: [string, "null"], description: Identity provider linked to the account}
+    CardPermissions:
+      type: object
+      description: What a person may do with their own cards
+      additionalProperties: false
+      required: [pair, label, remove]
+      properties:
+        pair: {type: boolean}
+        label: {type: boolean}
+        remove: {type: boolean, description: Also covers suspending and reactivating}
+    CardOverrides:
+      type: object
+      description: Exceptions for one person. Null follows the role default.
+      additionalProperties: false
+      required: [pair, label, remove]
+      properties:
+        pair: {type: [boolean, "null"]}
+        label: {type: [boolean, "null"]}
+        remove: {type: [boolean, "null"]}
+    CardPolicy:
+      type: object
+      additionalProperties: false
+      required: [admins, users, max_active_cards]
+      properties:
+        admins: {$ref: "#/components/schemas/CardPermissions"}
+        users: {$ref: "#/components/schemas/CardPermissions"}
+        max_active_cards: {type: integer, minimum: 0, description: 0 means no limit}
+    CardUsage:
+      type: object
+      required: [active, max]
+      properties:
+        active: {type: integer, description: Suspended cards do not count}
+        max: {type: integer, description: 0 means no limit. It can be lower than active if the limit was lowered.}
+    Card:
+      type: object
+      required: [id, uid_prefix, label, status, created_at]
+      properties:
+        id: {type: integer}
+        uid_prefix: {type: string, description: First two characters of the card UID}
+        label: {type: string}
+        status: {enum: [active, suspended, suspended_by_admin]}
+        created_at: {type: string, format: date-time}
+    Pairing:
+      type: object
+      required: [state, message]
+      properties:
+        state: {enum: [idle, waiting, paired, timeout, duplicate, busy, denied, error]}
+        message: {type: string, description: English text for people; it may change}
+    Entry:
+      type: object
+      required: [id, user_id, email, method, uid_prefix, source, created_at]
+      properties:
+        id: {type: integer}
+        user_id: {type: [integer, "null"], description: "Null if the person is not known: for the physical button, and for a card that was unpaired before the controller reported it"}
+        email: {type: [string, "null"]}
+        method: {enum: [card, remote, button]}
+        uid_prefix: {type: [string, "null"], description: Null for remote and button entries}
+        source: {$ref: "#/components/schemas/LogSource"}
+        created_at: {type: string, format: date-time}
+    CardRead:
+      type: object
+      required: [id, user_id, email, uid_prefix, result, source, created_at]
+      properties:
+        id: {type: integer}
+        user_id: {type: [integer, "null"], description: Null if the card was not paired to anyone}
+        email: {type: [string, "null"]}
+        uid_prefix: {type: string}
+        result: {enum: [accepted, denied]}
+        source: {$ref: "#/components/schemas/LogSource"}
+        created_at: {type: string, format: date-time}
+    LogSource:
+      enum: [server, offline, timeout, manual]
+      description: "Who decided: `server`, or the controller on its own because the server was unavailable (`offline`) or too slow (`timeout`), or nobody because of the physical button (`manual`, entries only)."
+    AccessState:
+      enum: [upcoming, active, waiting, ended, user_inactive]
+      description: "`waiting` is a recurring schedule between two of its windows."
+    AccessGrant:
+      type: object
+      required: [id, user_id, email, valid_from, valid_until, state, external]
+      properties:
+        id: {type: integer}
+        user_id: {type: integer}
+        email: {type: string}
+        valid_from: {type: string, format: date-time}
+        valid_until: {type: string, format: date-time}
+        state: {$ref: "#/components/schemas/AccessState"}
+        external: {type: boolean, description: Whether an access snapshot manages it and may add it again}
+    DaysOfWeek:
+      type: array
+      minItems: 1
+      uniqueItems: true
+      items: {enum: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]}
+    ClockTime: {type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", example: "09:00"}
+    RecurringSchedule:
+      type: object
+      required: [id, user_id, email, days_of_week, start_time, end_time, from_date, to_date, time_zone, state, external]
+      properties:
+        id: {type: integer}
+        user_id: {type: integer}
+        email: {type: string}
+        days_of_week: {$ref: "#/components/schemas/DaysOfWeek"}
+        start_time: {$ref: "#/components/schemas/ClockTime"}
+        end_time: {$ref: "#/components/schemas/ClockTime"}
+        from_date: {type: string, format: date}
+        to_date: {type: string, format: date, description: Last date on which a window may start}
+        time_zone: {type: string}
+        state: {$ref: "#/components/schemas/AccessState"}
+        external: {type: boolean}
+    SnapshotGrant:
+      type: object
+      required: [external_ref, email, valid_from, valid_until]
+      properties:
+        external_ref: {type: string, maxLength: 256}
+        email: {type: string}
+        valid_from: {type: string, format: date-time}
+        valid_until: {type: string, format: date-time}
+    SnapshotSchedule:
+      type: object
+      required: [external_ref, email, days_of_week, start_time, end_time, from_date, to_date, time_zone]
+      properties:
+        external_ref: {type: string, maxLength: 256}
+        email: {type: string}
+        days_of_week: {$ref: "#/components/schemas/DaysOfWeek"}
+        start_time: {$ref: "#/components/schemas/ClockTime"}
+        end_time: {$ref: "#/components/schemas/ClockTime"}
+        from_date: {type: string, format: date}
+        to_date: {type: string, format: date}
+        time_zone: {type: string}
+    AccessGrantSet:
+      type: object
+      additionalProperties: false
+      description: At most 2000 grants and schedules together, and 2 MiB
+      required: [source, scope_ref, revision, grants]
+      properties:
+        source: {type: string, maxLength: 128}
+        scope_ref: {type: string, maxLength: 256}
+        revision: {type: integer, minimum: 1}
+        grants: {type: array, items: {$ref: "#/components/schemas/SnapshotGrant"}}
+        recurring_schedules: {type: array, items: {$ref: "#/components/schemas/SnapshotSchedule"}}
+    AccessGrantSetResult:
+      type: object
+      required: [source, scope_ref, revision, applied, revision_advanced, grant_count]
+      properties:
+        source: {type: string}
+        scope_ref: {type: string}
+        revision: {type: integer}
+        applied: {type: boolean}
+        revision_advanced: {type: boolean, description: False for a retry of the current revision}
+        grant_count: {type: integer}
+        recurring_schedule_count: {type: integer, description: Left out if 0}
+        users_with_always_access:
+          type: array
+          description: Emails of people whom the snapshot does not restrict; left out if empty
+          items: {type: string}
+    AccessGrantSetState:
+      type: object
+      required: [source, scope_ref, revision, grants]
+      properties:
+        source: {type: string}
+        scope_ref: {type: string}
+        revision: {type: integer}
+        grants:
+          type: array
+          items:
+            type: object
+            required: [external_ref, email, valid_from, valid_until, permanent_access]
+            properties:
+              external_ref: {type: string, maxLength: 256}
+              email: {type: string}
+              valid_from: {type: string, format: date-time}
+              valid_until: {type: string, format: date-time}
+              permanent_access: {type: boolean}
+        recurring_schedules:
+          type: array
+          description: Left out if empty
+          items:
+            type: object
+            required: [external_ref, email, days_of_week, start_time, end_time, from_date, to_date, time_zone, permanent_access]
+            properties:
+              external_ref: {type: string, maxLength: 256}
+              email: {type: string}
+              days_of_week: {$ref: "#/components/schemas/DaysOfWeek"}
+              start_time: {$ref: "#/components/schemas/ClockTime"}
+              end_time: {$ref: "#/components/schemas/ClockTime"}
+              from_date: {type: string, format: date}
+              to_date: {type: string, format: date}
+              time_zone: {type: string}
+              permanent_access: {type: boolean}

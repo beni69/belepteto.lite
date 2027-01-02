@@ -1,10 +1,6 @@
 package main
 
-import (
-	"errors"
-	"net/http"
-	"strings"
-)
+import "net/http"
 
 func (s *server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	// Already logged in? Skip the form.
@@ -23,14 +19,8 @@ func (s *server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
-	email := strings.TrimSpace(r.FormValue("email"))
-	password := r.FormValue("password")
-
-	u, err := s.store.UserByEmail(email)
-	if err != nil || !u.Active || !CheckPassword(u.PasswordHash, password) {
-		if err != nil && !errors.Is(err, ErrNotFound) {
-			s.logger.Error("login lookup", "err", err)
-		}
+	u, err := s.authenticatePassword(r.FormValue("email"), r.FormValue("password"))
+	if err != nil {
 		w.WriteHeader(http.StatusUnauthorized)
 		s.render(w, "login", map[string]any{
 			"Error":         "Invalid email or password.",

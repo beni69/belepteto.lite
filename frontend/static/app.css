@@ -513,6 +513,23 @@ body.app-shell {
   margin: 0;
 }
 
+#api-token-list {
+  margin-top: 1rem;
+}
+
+.card-row-list > .api-token-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 0.75rem 0.85rem;
+}
+
+.api-token-row strong {
+  overflow-wrap: anywhere;
+}
+
+.api-token-secret {
+  font-family: var(--pico-font-family-monospace);
+}
+
 .card-suspension-note {
   color: var(--pico-muted-color);
   font-size: 0.82rem;

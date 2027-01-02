@@ -38,7 +38,7 @@ const (
 	topicSyslog      = "syslog"
 )
 
-// accessRemote is the access_events_total source for opens from the web UI. The
+// accessRemote is the access_events_total source for opens from the web UI or the API. The
 // other sources are SourceServer and the EntryMsg types.
 const accessRemote = "remote"
 

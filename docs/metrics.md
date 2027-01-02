@@ -70,7 +70,7 @@ card UIDs.
   absent until the door moves after a server restart, a controller reboot, or more
   than 60 seconds without a heartbeat.
 - **Access sources:** `server` and `remote` are decisions of this server for cards
-  and the web UI. `offline`, `timeout`, and `manual` are
+  and for opens from the web UI or the API. `offline`, `timeout`, and `manual` are
   [reported by the controller](../README.md#access-logs-and-csv-export). Do not add them up:
   a scan that the server answered too late counts as both `server` and `timeout`.
 

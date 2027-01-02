@@ -197,7 +197,7 @@ func TestSetUserPasswordIsAtomic(t *testing.T) {
 		t.Fatalf("drop sessions: %v", err)
 	}
 
-	if err := store.SetUserPassword(u.ID, "new-hash", "keep"); err == nil {
+	if err := store.SetUserPassword(u.ID, "new-hash", credential{sessionID: "keep"}); err == nil {
 		t.Fatal("expected an error when sessions cannot be revoked")
 	}
 	got, err := store.UserByID(u.ID)
@@ -211,7 +211,7 @@ func TestSetUserPasswordIsAtomic(t *testing.T) {
 
 func TestSetUserPasswordUnknownUser(t *testing.T) {
 	store := newTestStore(t)
-	if err := store.SetUserPassword(999, "hash", "keep"); !errors.Is(err, ErrNotFound) {
+	if err := store.SetUserPassword(999, "hash", credential{sessionID: "keep"}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("error = %v, want ErrNotFound", err)
 	}
 }
