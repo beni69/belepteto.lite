@@ -11,11 +11,20 @@ import (
 )
 
 func (s *server) handleAPIUsers(w http.ResponseWriter, r *http.Request) {
-	query, ok := apiQuery(w, r, "search", "status", "role", "access", "page", "per_page")
+	query, ok := apiQuery(w, r, "search", "email", "status", "role", "access", "page", "per_page")
 	if !ok {
 		return
 	}
-	filter := userListFilter{Search: strings.TrimSpace(query.Get("search"))}
+	filter := userListFilter{
+		Search: strings.TrimSpace(query.Get("search")),
+		Email:  strings.TrimSpace(query.Get("email")),
+	}
+	// Ignoring an empty email would list everyone to a caller that expects one
+	// person.
+	if query.Has("email") && filter.Email == "" {
+		writeInvalidRequest(w, "email must not be empty")
+		return
+	}
 	for _, param := range []struct {
 		name   string
 		values []string // the first one is the default

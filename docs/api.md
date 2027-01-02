@@ -237,6 +237,19 @@ curl -X POST "$BASE/users/42/door/open" -H "Authorization: Bearer $CLIENT"
 # {"status":"requested"}
 ```
 
+- Find the person's ID once by their email address and store it. This needs
+  `people:read`, which also lets the client list everyone; an administrator can look
+  up the IDs instead. Use `email`, which matches the whole address. `search` also
+  finds other people whose address contains the text.
+
+  ```sh
+  curl -G "$BASE/users" -H "Authorization: Bearer $CLIENT" \
+    --data-urlencode "email=person@example.com"
+  # {"items":[{"id":42,"email":"person@example.com",…}],…}
+  ```
+
+  Only active people are listed unless you add `status=all`. Look people up only by
+  an address that your application has verified.
 - The application is responsible for knowing who is asking. Keep the secret on its
   server, never in a mobile app or a web page.
 - The person must be allowed to enter at that moment, by the same rules as for a

@@ -445,7 +445,8 @@ func (s *Store) ListUsersWithCards() ([]User, error) {
 }
 
 type userListFilter struct {
-	Search string
+	Search string // part of the email
+	Email  string // the whole email
 	Status string
 	Role   string
 	Access string
@@ -475,6 +476,9 @@ func (s *Store) filteredUsers(filter userListFilter) *gorm.DB {
 	if filter.Search != "" {
 		// Not LIKE, which would treat _ and % in an email as wildcards.
 		q = q.Where("INSTR(LOWER(email), ?) > 0", strings.ToLower(filter.Search))
+	}
+	if filter.Email != "" {
+		q = q.Where("LOWER(email) = ?", normalizeEmail(filter.Email))
 	}
 	switch filter.Status {
 	case "active":

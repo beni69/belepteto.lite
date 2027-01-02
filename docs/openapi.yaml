@@ -320,6 +320,7 @@ paths:
       x-required-scope: people:read
       parameters:
         - {name: search, in: query, description: Part of the email address, schema: {type: string}}
+        - {name: email, in: query, description: "The whole email address, ignoring case. Use this to find one person; `search` also finds longer addresses that contain the text", schema: {type: string, minLength: 1}}
         - {name: status, in: query, schema: {enum: [active, inactive, all], default: active}}
         - {name: role, in: query, schema: {enum: [all, admin, user], default: all}}
         - {name: access, in: query, schema: {enum: [all, always, scheduled], default: all}}

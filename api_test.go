@@ -648,6 +648,26 @@ func TestAPIPeople(t *testing.T) {
 		}
 	}
 
+	// email matches the whole address, unlike search.
+	seedUser(t, f.store, "auser@example.com", "pw", false)
+	seedUser(t, f.store, "user@example.com.hu", "pw", false)
+	for query, want := range map[string]string{
+		"?search=user@example.com":             "user,auser,user@example.com.hu",
+		"?email=user@example.com":              "user",
+		"?email=%20USER@Example.com":           "user",
+		"?email=user@example":                  "",
+		"?email=%25":                           "",
+		"?email=user@example.com&role=admin":   "",
+		"?email=user@example.com&search=admin": "",
+	} {
+		if got := emails(query); got != want {
+			t.Errorf("users%s = %s, want %s", query, got, want)
+		}
+	}
+	for _, query := range []string{"?email=", "?email=%20"} {
+		f.fail(t, "GET", "/users"+query, client, nil, 400, "invalid_request")
+	}
+
 	// Administrator accounts are out of reach for API clients.
 	adminPath := fmt.Sprintf("/users/%d", f.admin.ID)
 	f.fail(t, "POST", "/users", client, object{"email": "x@example.com", "admin": true, "permanent_access": false}, 403, "admin_account")
