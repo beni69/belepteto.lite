@@ -85,6 +85,20 @@ A `write` scope does not include the `read` scope. API clients can never:
 - set a password;
 - manage API clients.
 
+The account and role of an administrator are protected, but their door access and
+cards are not. The other write scopes apply to administrators like to anyone else:
+
+- `access:write` can make an administrator scheduled only, which ends their
+  always-allowed access, and can add and revoke their entry windows and recurring
+  schedules.
+- `cards:write` can pair, label, suspend, reactivate, and unpair an administrator's
+  cards.
+- `card-policy:write` can change what administrators may do with their own cards,
+  for the whole role or for one person.
+
+None of this affects signing in or the admin page, so an administrator can undo it
+there. An unpaired card has to be paired again.
+
 A client creates people without a password, so that it cannot sign in as them.
 They sign in with SSO, which links the account by its verified email address:
 
