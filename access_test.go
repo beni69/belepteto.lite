@@ -120,6 +120,60 @@ func TestAccessDeniedForUnknownCard(t *testing.T) {
 	})
 }
 
+// A slow disk must not delay the door, so the answer is sent before anything is
+// written. The log still has the time at which the card was read.
+func TestAccessAnswerIsSentBeforeLogging(t *testing.T) {
+	f := newAccessFixture(t)
+	u := seedUser(t, f.store, "u@example.com", "pw", false)
+	seedCard(t, f.store, u.ID, "aa:bb:cc:03", "")
+
+	count := func() (reads, entries int64) {
+		f.store.db.Model(&CardRead{}).Count(&reads)
+		f.store.db.Model(&Entry{}).Count(&entries)
+		return reads, entries
+	}
+	// This runs while the answer is being published.
+	var answeredAt time.Time
+	var readsBefore, entriesBefore int64
+	if err := f.broker.Subscribe(f.topics.DoorControl(), func(string, []byte) {
+		answeredAt = time.Now()
+		readsBefore, entriesBefore = count()
+	}); err != nil {
+		t.Fatalf("subscribe door: %v", err)
+	}
+
+	var wantReads, wantEntries int64
+	for _, tc := range []struct {
+		card, answer string
+		entries      int64
+	}{
+		{"aa:bb:cc:03", "open 1", 1},
+		{"ff:ff:ff:ff", "deny 1", 0},
+	} {
+		f.sendCardRead(t, `{"cards":[{"cardID":"`+tc.card+`"}],"id":1,"timestamp":0}`)
+		if got := waitFor(t, f.door); got != tc.answer {
+			t.Fatalf("doorControl = %q, want %q", got, tc.answer)
+		}
+		if readsBefore != wantReads || entriesBefore != wantEntries {
+			t.Errorf("%s: logged %d reads and %d entries before the answer, want %d and %d",
+				tc.answer, readsBefore, entriesBefore, wantReads, wantEntries)
+		}
+		wantReads++
+		wantEntries += tc.entries
+		if reads, entries := count(); reads != wantReads || entries != wantEntries {
+			t.Errorf("%s: logged %d reads and %d entries, want %d and %d",
+				tc.answer, reads, entries, wantReads, wantEntries)
+		}
+		var read CardRead
+		if err := f.store.db.Last(&read).Error; err != nil {
+			t.Fatalf("load card read: %v", err)
+		}
+		if read.CreatedAt.After(answeredAt) {
+			t.Errorf("%s: read logged at %v, after the answer at %v", tc.answer, read.CreatedAt, answeredAt)
+		}
+	}
+}
+
 func TestSuspendedCardIsDeniedWithoutDeletingCardOrHistory(t *testing.T) {
 	f := newAccessFixture(t)
 	user := seedUser(t, f.store, "owner@example.com", "pw", false)
