@@ -277,6 +277,12 @@ func TestAPIPasswordAttemptsAreLimited(t *testing.T) {
 	}
 	f.call(t, "POST", "/auth/token", "", right, 201) // success starts over
 
+	// Incomplete password changes are not guesses.
+	for range apiPasswordAttempts {
+		f.fail(t, "PUT", "/me/password", f.userToken, object{"current_password": "", "new_password": "x"}, 400, "invalid_request")
+		f.fail(t, "PUT", "/me/password", f.userToken, object{"current_password": "user-pw"}, 400, "invalid_request")
+	}
+
 	// Guessing through the password change counts as well.
 	for i := range apiPasswordAttempts {
 		if i%2 == 0 {

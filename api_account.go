@@ -216,6 +216,11 @@ func (s *server) handleAPIPasswordChange(w http.ResponseWriter, r *http.Request)
 	if !decodeAPIBody(w, r, &body) {
 		return
 	}
+	// An incomplete request is not a guess, so it must not use up an attempt.
+	if body.CurrentPassword == "" || body.NewPassword == "" {
+		s.apiFail(w, r, ErrMissingField)
+		return
+	}
 	p := principalFrom(r)
 	// A stolen token must not allow guessing the password any faster than the
 	// sign-in does, so both share the limit.
