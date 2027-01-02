@@ -10,8 +10,9 @@ import (
 )
 
 var (
-	ErrDoorAccessDenied = errors.New("door access denied")
-	ErrPairingBusy      = errors.New("the reader is busy with another pairing")
+	ErrDoorAccessDenied  = errors.New("door access denied")
+	ErrControllerOffline = errors.New("the door controller is offline")
+	ErrPairingBusy       = errors.New("the reader is busy with another pairing")
 )
 
 // doorControlExpiry is what the protocol recommends for doorControl.
@@ -49,6 +50,10 @@ type AccessService struct {
 	metrics *Metrics
 	timeout time.Duration
 
+	// controllerOnline reports whether a door command can reach the controller.
+	// Tests replace it, because they have no connected controller.
+	controllerOnline func() bool
+
 	mu      sync.Mutex
 	pairing *pairingSession
 	// lastResult holds the outcome of the most recent pairing attempt per user,
@@ -75,6 +80,9 @@ func NewAccessService(store *Store, broker *Broker, topics ControllerTopics, log
 		metrics:    metrics,
 		timeout:    10 * time.Second,
 		lastResult: make(map[uint]PairingStatus),
+		controllerOnline: func() bool {
+			return broker.HasConnectedSubscriber(topics.DoorControl())
+		},
 	}
 }
 
@@ -110,6 +118,8 @@ func (a *AccessService) userHasDoorAccess(user *User, at time.Time) (bool, error
 // controller's remote-open command. Unlike card-read replies, remote opens have
 // no card-read correlation ID, so the protocol command is plain "open". via is the
 // API client that asked on the user's behalf, or nil if the user asked directly.
+// An open that cannot reach the controller is refused, so that the entry log does
+// not show someone entering who could not.
 func (a *AccessService) OpenDoorForUser(userID uint, via *APIClient) error {
 	now := time.Now().UTC()
 	allowed, err := a.CanOpenDoorAt(userID, now)
@@ -119,6 +129,10 @@ func (a *AccessService) OpenDoorForUser(userID uint, via *APIClient) error {
 	if !allowed {
 		a.metrics.AccessEvent(accessRemote, false)
 		return ErrDoorAccessDenied
+	}
+	if !a.controllerOnline() {
+		a.logger.Warn("remote door open refused: controller offline", "user", userID)
+		return ErrControllerOffline
 	}
 	if err := a.publishDoorControl(DoorOpen); err != nil {
 		return err

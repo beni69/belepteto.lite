@@ -41,6 +41,8 @@ func newTestServices(t *testing.T, store *Store) testServices {
 	topics := NewControllerTopics("TEST")
 	metrics := NewMetrics("TEST", logger)
 	access := NewAccessService(store, b, topics, logger, metrics)
+	// Tests receive the commands in the server itself, not as a connected client.
+	access.controllerOnline = func() bool { return true }
 	if err := access.Start(); err != nil {
 		t.Fatalf("access.Start: %v", err)
 	}

@@ -30,6 +30,14 @@ func (s *server) handleDoorOpen(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+		if errors.Is(err, ErrControllerOffline) {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+				"ok":      false,
+				"code":    "controller_offline",
+				"message": "The door controller is offline. No open request was sent.",
+			})
+			return
+		}
 		s.logger.Error("publish remote door open", "user", user.ID, "err", err)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
 			"ok":      false,

@@ -139,6 +139,31 @@ func (b *Broker) Subscribe(filter string, handler MessageHandler) error {
 	})
 }
 
+// HasConnectedSubscriber reports whether a connected network client would get a
+// message to this topic. Disconnected clients with a persistent session keep
+// their subscriptions but do not count, and neither does the server itself. A
+// client that lost power counts until its keepalive runs out.
+func (b *Broker) HasConnectedSubscriber(topic string) bool {
+	connected := func(subscriptions map[string]packets.Subscription) bool {
+		for id := range subscriptions {
+			if cl, ok := b.server.Clients.Get(id); ok && !cl.Net.Inline && !cl.Closed() {
+				return true
+			}
+		}
+		return false
+	}
+	subscribers := b.server.Topics.Subscribers(topic)
+	if connected(subscribers.Subscriptions) {
+		return true
+	}
+	for _, group := range subscribers.Shared {
+		if connected(group) {
+			return true
+		}
+	}
+	return false
+}
+
 // OnClientSubscribed registers a handler for successful subscriptions by
 // network clients. Subscriptions made by the server's own inline client are
 // not reported.

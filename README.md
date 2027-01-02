@@ -196,7 +196,7 @@ An unregistered card yields `deny 42`; a card paired to an active user yields
    again immediately before publishing the plain `open` command. The web log
    records the request as a remote entry; the success message confirms that the
    broker accepted the request, not that the controller physically opened the
-   door.
+   door. If the controller is not connected, the request is refused and not logged.
 
 Admins can expand each person's card list to rename a card or unpair it. Unpairing
 removes that card assignment, so the card can be paired to another user later;

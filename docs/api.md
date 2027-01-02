@@ -158,7 +158,7 @@ programs, and `message` is English text that may change:
 | 413 | `request_too_large` |
 | 422 | `unknown_user` |
 | 429 | `rate_limited` |
-| 500, 503 | `internal_error`, `open_failed` |
+| 500, 503 | `internal_error`, `controller_offline`, `open_failed` |
 
 The access snapshot endpoints have a few more codes, for example
 `stale_revision`. Their `401` and `503` responses are plain text.
@@ -228,8 +228,12 @@ The server checks the user's access again on every request and logs a remote ent
 `202 Accepted` means that the request was sent, not that the door opened. Ask the
 user for confirmation first, as the web UI does.
 
+If the controller is not connected, the answer is `503` with `controller_offline`,
+and nothing is sent or logged. A controller that loses power or network counts as
+connected until the server notices, which can take a while.
+
 The command expires after a second, so the server does not keep it for a controller
-that is offline. This does not rule out a late opening: if the network connection to
+that disconnects. This does not rule out a late opening: if the network connection to
 the controller stalls and then recovers, a command that was already sent still
 arrives and opens the door.
 

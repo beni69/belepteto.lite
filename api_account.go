@@ -290,7 +290,7 @@ func (s *server) openAPIDoor(w http.ResponseWriter, r *http.Request, userID uint
 		return
 	}
 	if err := s.access.OpenDoorForUser(userID, via); err != nil {
-		if errors.Is(err, ErrDoorAccessDenied) {
+		if errors.Is(err, ErrDoorAccessDenied) || errors.Is(err, ErrControllerOffline) {
 			s.apiFail(w, r, err)
 			return
 		}

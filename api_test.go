@@ -446,6 +446,33 @@ func TestAPIDoor(t *testing.T) {
 	f.fail(t, "POST", "/me/door/open", f.adminToken, nil, 429, "rate_limited")
 }
 
+func TestDoorOpenWhileControllerIsOffline(t *testing.T) {
+	f := newAPIFixture(t, true)
+	f.svc.access.controllerOnline = func() bool { return false }
+
+	f.fail(t, "POST", "/me/door/open", f.userToken, nil, 503, "controller_offline")
+	client := f.newClient(t, scopeDoorOpen)
+	f.fail(t, "POST", fmt.Sprintf("/users/%d/door/open", f.user.ID), client, nil, 503, "controller_offline")
+
+	resp, err := login(t, f.srv, "user@example.com", "user-pw").Post(f.srv.URL+"/htmx/door/open", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 503 || !strings.Contains(string(body), "The door controller is offline.") {
+		t.Errorf("open in the web UI = %d/%s", resp.StatusCode, body)
+	}
+
+	if entries := items(t, f.call(t, "GET", "/logs/entries", f.adminToken, nil, 200)); len(entries) != 0 {
+		t.Errorf("entries = %v, want none", entries)
+	}
+
+	// Someone without access learns only that.
+	f.call(t, "PUT", fmt.Sprintf("/users/%d/access", f.user.ID), f.adminToken, object{"permanent_access": false}, 200)
+	f.fail(t, "POST", "/me/door/open", f.userToken, nil, 403, "access_denied")
+}
+
 func TestAPIDoorForAnotherPerson(t *testing.T) {
 	f := newAPIFixture(t, true)
 	door := make(chan string, 128)

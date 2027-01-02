@@ -31,6 +31,8 @@ func newAccessFixture(t *testing.T) *accessFixture {
 		t.Fatalf("metrics.Start: %v", err)
 	}
 	access := NewAccessService(store, broker, topics, logger, metrics)
+	// Tests receive the commands in the server itself, not as a connected client.
+	access.controllerOnline = func() bool { return true }
 	if err := access.Start(); err != nil {
 		t.Fatalf("access.Start: %v", err)
 	}
@@ -409,6 +411,25 @@ func TestRemoteOpenChecksCurrentAccessAndActiveUser(t *testing.T) {
 	if got := waitFor(t, f.door); got != DoorOpen {
 		t.Fatalf("doorControl = %q, want %q", got, DoorOpen)
 	}
+}
+
+func TestRemoteOpenIsRefusedWhileControllerIsOffline(t *testing.T) {
+	f := newAccessFixture(t)
+	f.access.controllerOnline = func() bool { return false }
+	user := seedUser(t, f.store, "remote@example.com", "pw", false)
+
+	if err := f.access.OpenDoorForUser(user.ID, nil); !errors.Is(err, ErrControllerOffline) {
+		t.Fatalf("open error = %v, want ErrControllerOffline", err)
+	}
+	expectNothing(t, f.door)
+	var entries int64
+	if err := f.store.db.Model(&Entry{}).Count(&entries).Error; err != nil || entries != 0 {
+		t.Errorf("entry count = %d, err = %v; want 0", entries, err)
+	}
+	wantSeries(t, scrape(t, f.metrics), map[string]string{
+		`belepteto_access_events_total{controller="TEST",result="accepted",source="remote"}`: "0",
+		`belepteto_access_events_total{controller="TEST",result="denied",source="remote"}`:   "0",
+	})
 }
 
 func TestPairingHappyPath(t *testing.T) {

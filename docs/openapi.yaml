@@ -222,7 +222,7 @@ paths:
         "429": {$ref: "#/components/responses/RateLimited"}
         "500": {$ref: "#/components/responses/InternalError"}
         "503":
-          description: "`open_failed`: the request could not be sent"
+          description: "`controller_offline`: the controller is not connected; `open_failed`: the request could not be sent"
           content:
             application/json: {schema: {$ref: "#/components/schemas/Error"}}
   /me/cards:
@@ -451,7 +451,7 @@ paths:
         "429": {$ref: "#/components/responses/RateLimited"}
         "500": {$ref: "#/components/responses/InternalError"}
         "503":
-          description: "`open_failed`: the request could not be sent"
+          description: "`controller_offline`: the controller is not connected; `open_failed`: the request could not be sent"
           content:
             application/json: {schema: {$ref: "#/components/schemas/Error"}}
   /users/{id}/activate:
