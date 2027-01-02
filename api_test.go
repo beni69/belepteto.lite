@@ -527,6 +527,15 @@ func TestAPIPeople(t *testing.T) {
 		f.fail(t, "GET", "/users"+query, client, nil, 400, "invalid_request")
 	}
 
+	// Characters that are wildcards in SQL have no special meaning.
+	seedUser(t, f.store, "axb@example.com", "pw", false)
+	seedUser(t, f.store, "a_b@example.com", "pw", false)
+	for query, want := range map[string]string{"?search=a_b": "a_b", "?search=%25": ""} {
+		if got := emails(query); got != want {
+			t.Errorf("users%s = %s, want %s", query, got, want)
+		}
+	}
+
 	// Administrator accounts are out of reach for API clients.
 	adminPath := fmt.Sprintf("/users/%d", f.admin.ID)
 	f.fail(t, "POST", "/users", client, object{"email": "x@example.com", "admin": true, "permanent_access": false}, 403, "admin_account")

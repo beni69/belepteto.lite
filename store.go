@@ -473,7 +473,8 @@ func (s *Store) ListUsersPage(filter userListFilter, limit, offset int) ([]User,
 func (s *Store) filteredUsers(filter userListFilter) *gorm.DB {
 	q := s.db.Model(&User{})
 	if filter.Search != "" {
-		q = q.Where("LOWER(email) LIKE ?", "%"+strings.ToLower(filter.Search)+"%")
+		// Not LIKE, which would treat _ and % in an email as wildcards.
+		q = q.Where("INSTR(LOWER(email), ?) > 0", strings.ToLower(filter.Search))
 	}
 	switch filter.Status {
 	case "active":
