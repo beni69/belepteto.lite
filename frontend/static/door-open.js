@@ -197,17 +197,14 @@
     }
   });
 
-  document.body.addEventListener("htmx:beforeRequest", (event) => {
-    const control = layer();
-    if (event.detail.elt?.id === "door-open-control" && control?.classList.contains("is-armed")) {
+  // The control refreshes itself regularly. While it is armed, neither start a
+  // refresh nor apply one that was already running, because that would disarm it.
+  function keepArmedControl(event) {
+    if (event.detail.ctx.sourceElement?.id === "door-open-control" && layer()?.classList.contains("is-armed")) {
       event.preventDefault();
     }
-  });
+  }
 
-  document.body.addEventListener("htmx:beforeSwap", (event) => {
-    const control = layer();
-    if (event.detail.target?.id === "door-open-control" && control?.classList.contains("is-armed")) {
-      event.preventDefault();
-    }
-  });
+  document.addEventListener("htmx:before:request", keepArmedControl);
+  document.addEventListener("htmx:before:swap", keepArmedControl);
 })();
