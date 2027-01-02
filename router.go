@@ -22,8 +22,12 @@ type server struct {
 	advanced         bool
 	build            buildView
 	apiOrigins       []string
-	passwordLimiter  *rateLimiter
-	doorLimiter      *rateLimiter
+
+	// All by user ID, except for unknownSignIns, which is by hashed email.
+	signInLimiter         *rateLimiter
+	unknownSignIns        *rateLimiter
+	passwordChangeLimiter *rateLimiter
+	doorLimiter           *rateLimiter
 }
 
 // newRouter builds the HTTP handler. metrics may be nil to not serve metrics.
@@ -39,8 +43,11 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 		advanced:         advanced,
 		build:            buildViewFor(currentBuildIdentity()),
 		apiOrigins:       apiOrigins,
-		passwordLimiter:  newRateLimiter(apiPasswordAttempts, apiPasswordWindow),
-		doorLimiter:      newRateLimiter(apiDoorOpenAttempts, apiDoorOpenWindow),
+
+		signInLimiter:         newRateLimiter(apiPasswordAttempts, apiPasswordWindow),
+		unknownSignIns:        newRateLimiter(apiPasswordAttempts, apiPasswordWindow),
+		passwordChangeLimiter: newRateLimiter(apiPasswordAttempts, apiPasswordWindow),
+		doorLimiter:           newRateLimiter(apiDoorOpenAttempts, apiDoorOpenWindow),
 	}
 
 	r := chi.NewRouter()

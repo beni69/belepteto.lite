@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// maxRateLimitKeys bounds the memory used by attempts with made-up keys.
+// maxRateLimitKeys bounds the memory of a limiter. Keys must be short, too.
 const maxRateLimitKeys = 10000
 
 // rateLimiter allows a number of attempts per key in a fixed time window. It is
@@ -27,21 +27,16 @@ func newRateLimiter(limit int, window time.Duration) *rateLimiter {
 	return &rateLimiter{limit: limit, window: window, hits: make(map[string]rateWindow)}
 }
 
-// take uses up one attempt. If none are left, it returns how long to wait.
+// take uses up one attempt. If none are left, it returns how long to wait. A full
+// limiter forgets some other key instead of refusing a new one, because otherwise
+// attempts with made-up keys could lock everyone out.
 func (l *rateLimiter) take(key string, now time.Time) (wait time.Duration, ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	hit, known := l.hits[key]
 	if !known && len(l.hits) >= maxRateLimitKeys {
-		for other, h := range l.hits {
-			if !now.Before(h.ends) {
-				delete(l.hits, other)
-			}
-		}
-		if len(l.hits) >= maxRateLimitKeys {
-			return l.window, false
-		}
+		l.makeRoom(now)
 	}
 	if !known || !now.Before(hit.ends) {
 		hit = rateWindow{ends: now.Add(l.window)}
@@ -52,6 +47,20 @@ func (l *rateLimiter) take(key string, now time.Time) (wait time.Duration, ok bo
 	hit.count++
 	l.hits[key] = hit
 	return 0, true
+}
+
+// makeRoom removes all expired keys, or any one key if none has expired.
+func (l *rateLimiter) makeRoom(now time.Time) {
+	var victim string
+	for key, hit := range l.hits {
+		if !now.Before(hit.ends) {
+			delete(l.hits, key)
+		}
+		victim = key
+	}
+	if len(l.hits) >= maxRateLimitKeys {
+		delete(l.hits, victim)
+	}
 }
 
 // reset forgets the key's attempts.

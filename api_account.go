@@ -141,8 +141,8 @@ func (s *server) handleAPITokenCreate(w http.ResponseWriter, r *http.Request) {
 
 	// The limit is per account and not per address, because clients can forge the
 	// forwarding headers that addresses come from.
-	key := normalizeEmail(body.Email)
-	if !limitAPI(w, s.passwordLimiter, key) {
+	limiter, key := s.signInLimit(body.Email)
+	if !limitAPI(w, limiter, key) {
 		return
 	}
 	user, err := s.authenticatePassword(body.Email, body.Password)
@@ -150,7 +150,7 @@ func (s *server) handleAPITokenCreate(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusUnauthorized, "invalid_credentials", "invalid email or password")
 		return
 	}
-	s.passwordLimiter.reset(key)
+	limiter.reset(key)
 
 	token, secret, err := s.store.CreateAPIToken(user.ID, body.Name, expiresAt)
 	if err != nil {
@@ -162,6 +162,23 @@ func (s *server) handleAPITokenCreate(w http.ResponseWriter, r *http.Request) {
 		Token string `json:"token"`
 		apiToken
 	}{secret, presentToken(*token, token.ID)})
+}
+
+// signInLimit returns the limiter and key that count sign-ins with this email.
+// Emails without an account are counted apart, so that made-up ones cannot push
+// out the count of a real account. They are still limited, because otherwise the
+// missing 429 would tell which accounts exist.
+func (s *server) signInLimit(email string) (*rateLimiter, string) {
+	user, err := s.store.UserByEmail(email)
+	if err != nil {
+		// The hash keeps the key short, whatever was sent.
+		return s.unknownSignIns, hashAPISecret(normalizeEmail(email))
+	}
+	return s.signInLimiter, userLimitKey(user.ID)
+}
+
+func userLimitKey(userID uint) string {
+	return strconv.FormatUint(uint64(userID), 10)
 }
 
 func (s *server) handleAPISignOut(w http.ResponseWriter, r *http.Request) {
@@ -222,10 +239,11 @@ func (s *server) handleAPIPasswordChange(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	p := principalFrom(r)
-	// A stolen token must not allow guessing the password any faster than the
-	// sign-in does, so both share the limit.
-	key := normalizeEmail(p.user.Email)
-	if !limitAPI(w, s.passwordLimiter, key) {
+	// A stolen token must not allow guessing the password without a limit. It is
+	// not shared with the sign-in, where anyone who knows the email can use it up
+	// and would keep the user from changing their password.
+	key := userLimitKey(p.user.ID)
+	if !limitAPI(w, s.passwordChangeLimiter, key) {
 		return
 	}
 	err := s.changePassword(p.user, body.CurrentPassword, body.NewPassword, credential{tokenID: p.token.ID})
@@ -233,7 +251,7 @@ func (s *server) handleAPIPasswordChange(w http.ResponseWriter, r *http.Request)
 		s.apiFail(w, r, err)
 		return
 	}
-	s.passwordLimiter.reset(key)
+	s.passwordChangeLimiter.reset(key)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -257,7 +275,7 @@ func (s *server) handleAPIDoorStatus(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleAPIDoorOpen(w http.ResponseWriter, r *http.Request) {
 	user := principalFrom(r).user
-	if !limitAPI(w, s.doorLimiter, strconv.FormatUint(uint64(user.ID), 10)) {
+	if !limitAPI(w, s.doorLimiter, userLimitKey(user.ID)) {
 		return
 	}
 	if err := s.access.OpenDoorForUser(user.ID); err != nil {

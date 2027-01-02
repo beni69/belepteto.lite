@@ -60,8 +60,8 @@ paths:
       operationId: signIn
       summary: Sign in with a password and get a personal token
       description: |
-        Limited to 10 failed attempts per account in 15 minutes, together with
-        password changes. SSO users create a token on the web UI's home page.
+        Limited to 10 failed attempts per email in 15 minutes. SSO users create a
+        token on the web UI's home page.
       security: []
       requestBody:
         required: true
@@ -117,7 +117,7 @@ paths:
       summary: Change the own password
       description: |
         Signs out all web sessions and revokes all personal tokens except the one
-        used for this request. Shares the attempt limit of the sign-in.
+        used for this request. Limited to 10 failed attempts in 15 minutes.
       requestBody:
         required: true
         content:

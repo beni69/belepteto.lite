@@ -161,8 +161,10 @@ a misspelled filter cannot silently return more than you asked for.
 
 ### Rate limits
 
-- Signing in and changing a password: 10 failed attempts per account in 15
-  minutes, counted together. Existing tokens keep working.
+- Signing in: 10 failed attempts per email in 15 minutes. Existing tokens keep
+  working.
+- Changing a password: 10 failed attempts per user in 15 minutes, counted apart
+  from sign-ins.
 - Opening the door: 10 requests per user in a minute.
 
 A `429` response has a `Retry-After` header with the seconds to wait. The counters

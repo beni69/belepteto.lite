@@ -293,21 +293,66 @@ func TestAPIPasswordAttemptsAreLimited(t *testing.T) {
 		f.fail(t, "PUT", "/me/password", f.userToken, object{"current_password": "user-pw"}, 400, "invalid_request")
 	}
 
-	// Guessing through the password change counts as well.
-	for i := range apiPasswordAttempts {
-		if i%2 == 0 {
-			f.fail(t, "POST", "/auth/token", "", wrong, 401, "invalid_credentials")
-		} else {
-			f.fail(t, "PUT", "/me/password", f.userToken, object{"current_password": "wrong", "new_password": "x"}, 403, "wrong_password")
-		}
+	for range apiPasswordAttempts {
+		f.fail(t, "POST", "/auth/token", "", wrong, 401, "invalid_credentials")
 	}
 	resp, _ := f.request(t, "POST", "/auth/token", "", right)
 	if resp.StatusCode != 429 || resp.Header.Get("Retry-After") == "" {
 		t.Errorf("sign-in over the limit = %d, Retry-After %q", resp.StatusCode, resp.Header.Get("Retry-After"))
 	}
-	f.fail(t, "PUT", "/me/password", f.userToken, object{"current_password": "user-pw", "new_password": "x"}, 429, "rate_limited")
+	f.fail(t, "POST", "/auth/token", "", object{"email": " USER@example.com", "password": "user-pw"}, 429, "rate_limited")
 	f.call(t, "GET", "/me", f.userToken, nil, 200)
 	f.call(t, "POST", "/auth/token", "", object{"email": "admin@example.com", "password": "admin-pw"}, 201)
+
+	// An email without an account is limited too, which hides that it has none.
+	for range apiPasswordAttempts {
+		f.fail(t, "POST", "/auth/token", "", object{"email": "nobody@example.com", "password": "x"}, 401, "invalid_credentials")
+	}
+	f.fail(t, "POST", "/auth/token", "", object{"email": "nobody@example.com", "password": "x"}, 429, "rate_limited")
+
+	// Password changes are limited as well, but failed sign-ins do not block them.
+	guess := object{"current_password": "wrong", "new_password": "x"}
+	for range apiPasswordAttempts - 1 {
+		f.fail(t, "PUT", "/me/password", f.userToken, guess, 403, "wrong_password")
+	}
+	f.call(t, "PUT", "/me/password", f.userToken, object{"current_password": "user-pw", "new_password": "user-pw"}, 204)
+	for range apiPasswordAttempts {
+		f.fail(t, "PUT", "/me/password", f.userToken, guess, 403, "wrong_password")
+	}
+	f.fail(t, "PUT", "/me/password", f.userToken, object{"current_password": "user-pw", "new_password": "x"}, 429, "rate_limited")
+}
+
+// Anyone can send sign-ins with made-up emails. They must not use much memory or
+// affect the limit of real accounts.
+func TestMadeUpEmailsDoNotAffectAccounts(t *testing.T) {
+	store := newTestStore(t)
+	user := seedUser(t, store, "user@example.com", "pw", false)
+	s := &server{
+		store:          store,
+		signInLimiter:  newRateLimiter(1, time.Minute),
+		unknownSignIns: newRateLimiter(1, time.Minute),
+	}
+	limiter, key := s.signInLimit(user.Email)
+	if limiter != s.signInLimiter {
+		t.Error("an account's email is counted as unknown")
+	}
+	limiter.take(key, time.Now())
+
+	limiter, key = s.signInLimit(strings.Repeat("x", maxAPIBodyBytes))
+	if limiter != s.unknownSignIns || len(key) > 64 {
+		t.Errorf("made-up email: key of %d bytes, counted as an account = %v", len(key), limiter == s.signInLimiter)
+	}
+	for i := range maxRateLimitKeys + 10 {
+		if _, ok := limiter.take(fmt.Sprint(i), time.Now()); !ok {
+			t.Fatalf("new email %d refused", i)
+		}
+	}
+	if len(limiter.hits) > maxRateLimitKeys {
+		t.Errorf("limiter keeps %d keys", len(limiter.hits))
+	}
+	if _, ok := s.signInLimiter.take(userLimitKey(user.ID), time.Now()); ok {
+		t.Error("made-up emails reset the limit of an account")
+	}
 }
 
 func TestRateLimiterWindow(t *testing.T) {
@@ -323,7 +368,9 @@ func TestRateLimiterWindow(t *testing.T) {
 		t.Error("attempt in the next window refused")
 	}
 	for i := range maxRateLimitKeys + 10 {
-		l.take(fmt.Sprint("key", i), now.Add(time.Minute))
+		if _, ok := l.take(fmt.Sprint("key", i), now.Add(time.Minute)); !ok {
+			t.Fatalf("full limiter refused new key %d", i)
+		}
 	}
 	if len(l.hits) > maxRateLimitKeys {
 		t.Errorf("limiter keeps %d keys", len(l.hits))
