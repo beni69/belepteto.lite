@@ -55,7 +55,7 @@ func NewBroker(logger *slog.Logger, addr string) (*Broker, error) {
 		return nil, fmt.Errorf("add subscribe hook: %w", err)
 	}
 
-	tcp := listeners.NewTCP(listeners.Config{
+	tcp := newTCPListener(server, listeners.Config{
 		ID:      "tcp",
 		Address: addr,
 	})
