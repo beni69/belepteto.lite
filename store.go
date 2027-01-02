@@ -247,17 +247,23 @@ func (s *Store) createUser(u *User, permanentAccess bool) error {
 	return nil
 }
 
-// SetUserActive toggles a user's active flag. When deactivating, the caller is
-// responsible for clearing the user's sessions.
+// SetUserActive toggles a user's active flag. Deactivating also revokes all of
+// the user's sessions and API tokens. Both happen or neither does, so nothing
+// from before works again if the user is reactivated.
 func (s *Store) SetUserActive(id uint, active bool) error {
-	res := s.db.Model(&User{}).Where("id = ?", id).Update("active", active)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&User{}).Where("id = ?", id).Update("active", active)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		if active {
+			return nil
+		}
+		return deleteOtherUserSessions(tx, id, credential{})
+	})
 }
 
 // SetUserAdmin changes a user's administrator role without allowing the last
@@ -905,11 +911,6 @@ func (s *Store) DeleteSession(sessionID string) error {
 type credential struct {
 	sessionID string
 	tokenID   uint
-}
-
-// DeleteUserSessions revokes all of the user's sessions and API tokens.
-func (s *Store) DeleteUserSessions(userID uint) error {
-	return s.DeleteOtherUserSessions(userID, credential{})
 }
 
 // DeleteOtherUserSessions revokes all of the user's sessions and API tokens

@@ -557,6 +557,27 @@ func TestAPIClientCreatesPeopleWithoutDoorAccess(t *testing.T) {
 	simple.call(t, "POST", "/users", simple.newClient(t, scopePeopleWrite), object{"email": "a@example.com"}, 201)
 }
 
+// A token that could not be deleted must not work again after reactivation, so
+// then the deactivation as a whole fails.
+func TestAPIDeactivationRevokesTokensOrFails(t *testing.T) {
+	f := newAPIFixture(t, true)
+	path := fmt.Sprintf("/users/%d", f.user.ID)
+	if err := f.store.db.Exec("CREATE TRIGGER keep_tokens BEFORE DELETE ON api_tokens BEGIN SELECT RAISE(ABORT, 'no'); END").Error; err != nil {
+		t.Fatal(err)
+	}
+	f.fail(t, "POST", path+"/deactivate", f.adminToken, nil, 500, "internal_error")
+	if got := f.call(t, "GET", path, f.adminToken, nil, 200); got["active"] != true {
+		t.Errorf("user after the failed deactivation = %v", got)
+	}
+
+	if err := f.store.db.Exec("DROP TRIGGER keep_tokens").Error; err != nil {
+		t.Fatal(err)
+	}
+	f.call(t, "POST", path+"/deactivate", f.adminToken, nil, 200)
+	f.call(t, "POST", path+"/activate", f.adminToken, nil, 200)
+	f.fail(t, "GET", "/me", f.userToken, nil, 401, "unauthorized")
+}
+
 func TestAPICardPolicy(t *testing.T) {
 	f := newAPIFixture(t, true)
 	client := f.newClient(t, scopeCardPolicyRead, scopeCardPolicyWrite)

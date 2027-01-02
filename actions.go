@@ -110,13 +110,10 @@ func (s *server) changeUserActive(actor *User, userID uint, active bool) error {
 	if err := s.store.SetUserActive(userID, active); err != nil {
 		return err
 	}
-	// Deactivation forces logout by removing the user's sessions and API tokens
-	// and removes the user's cards from the controller's offline list.
+	// Deactivation has already revoked the user's sessions and API tokens. Also
+	// remove the user's cards from the controller's offline list.
 	if !active {
 		s.dbsync.RevokeUserCards(userID)
-		if err := s.store.DeleteUserSessions(userID); err != nil {
-			s.logger.Error("delete user sessions", "err", err)
-		}
 	}
 	return nil
 }
