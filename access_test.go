@@ -448,6 +448,33 @@ func TestPairingHappyPath(t *testing.T) {
 	}
 }
 
+// As with access decisions, a slow disk must not delay the answer.
+func TestPairingAnswerIsSentBeforeSavingCard(t *testing.T) {
+	f := newAccessFixture(t)
+	u := seedUser(t, f.store, "u@example.com", "pw", false)
+
+	// This runs while the answer is being published.
+	cardsBefore := -1
+	if err := f.broker.Subscribe(f.topics.DoorControl(), func(string, []byte) {
+		cards, _ := f.store.CardsByUser(u.ID)
+		cardsBefore = len(cards)
+	}); err != nil {
+		t.Fatalf("subscribe door: %v", err)
+	}
+
+	f.access.StartPairing(u.ID)
+	f.sendCardRead(t, `{"cards":[{"cardID":"aa:bb:cc:04"}],"id":1,"timestamp":0}`)
+	if got := waitFor(t, f.door); got != DoorIgnore {
+		t.Fatalf("doorControl = %q, want %q", got, DoorIgnore)
+	}
+	if cardsBefore != 0 {
+		t.Errorf("%d cards saved before the answer, want 0", cardsBefore)
+	}
+	if cards, err := f.store.CardsByUser(u.ID); err != nil || len(cards) != 1 {
+		t.Errorf("cards after pairing = %+v, %v; want one", cards, err)
+	}
+}
+
 func TestPairingBusyRejectsSecondUser(t *testing.T) {
 	f := newAccessFixture(t)
 	u1 := seedUser(t, f.store, "a@example.com", "pw", false)
