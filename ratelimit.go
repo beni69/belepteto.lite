@@ -1,8 +1,18 @@
 package main
 
 import (
+	"fmt"
+	"math"
+	"net/http"
+	"strconv"
 	"sync"
 	"time"
+)
+
+// Limits for guessing a password, in the web UI and the API together.
+const (
+	passwordAttempts = 10
+	passwordWindow   = 15 * time.Minute
 )
 
 // maxRateLimitKeys bounds the memory of a limiter. Keys must be short, too.
@@ -68,4 +78,17 @@ func (l *rateLimiter) reset(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.hits, key)
+}
+
+func setRetryAfter(w http.ResponseWriter, wait time.Duration) {
+	w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+}
+
+// tryAgainIn tells a person how long to wait, in full minutes.
+func tryAgainIn(wait time.Duration) string {
+	minutes := int(math.Ceil(wait.Minutes()))
+	if minutes == 1 {
+		return "Try again in 1 minute."
+	}
+	return fmt.Sprintf("Try again in %d minutes.", minutes)
 }

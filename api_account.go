@@ -247,11 +247,13 @@ func (s *server) handleAPIPasswordChange(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	err := s.changePassword(p.user, body.CurrentPassword, body.NewPassword, credential{tokenID: p.token.ID})
+	if !errors.Is(err, ErrWrongPassword) {
+		s.passwordChangeLimiter.reset(key) // only a wrong password is a failed guess
+	}
 	if err != nil {
 		s.apiFail(w, r, err)
 		return
 	}
-	s.passwordChangeLimiter.reset(key)
 	w.WriteHeader(http.StatusNoContent)
 }
 

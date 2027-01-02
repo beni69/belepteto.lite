@@ -52,9 +52,10 @@ func LoadTemplates() (*Templates, error) {
 	return t, nil
 }
 
-// Page renders a full page. login renders its own root template; the others
+// Page renders a full page with the given status. On an error before the page is
+// complete, nothing has been sent yet. login renders its own root template; the others
 // render through the shared base layout.
-func (t *Templates) Page(w http.ResponseWriter, name string, data any) error {
+func (t *Templates) Page(w http.ResponseWriter, status int, name string, data any) error {
 	tmpl, ok := t.pages[name]
 	if !ok {
 		return fmt.Errorf("unknown page %q", name)
@@ -71,6 +72,7 @@ func (t *Templates) Page(w http.ResponseWriter, name string, data any) error {
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
 	_, err := buf.WriteTo(w)
 	return err
 }

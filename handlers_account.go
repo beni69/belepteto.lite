@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -40,7 +41,18 @@ func (s *server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.changePassword(u, currentPassword, newPassword, credential{sessionID: sessionID(r)}); err != nil {
+	// A stolen session must not allow guessing the password without a limit.
+	key := userLimitKey(u.ID)
+	if wait, ok := s.passwordChangeLimiter.take(key, time.Now()); !ok {
+		s.renderAccountResult(w, "Too many attempts. "+tryAgainIn(wait), false)
+		return
+	}
+
+	err := s.changePassword(u, currentPassword, newPassword, credential{sessionID: sessionID(r)})
+	if !errors.Is(err, ErrWrongPassword) {
+		s.passwordChangeLimiter.reset(key) // only a wrong password is a failed guess
+	}
+	if err != nil {
 		switch {
 		case errors.Is(err, ErrWrongPassword):
 			s.renderAccountResult(w, "Current password is incorrect.", false)

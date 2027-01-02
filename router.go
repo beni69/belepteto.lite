@@ -24,7 +24,8 @@ type server struct {
 	apiOrigins       []string
 
 	// By user ID, except for unknownSignIns, which is by hashed email, and
-	// clientLimiter, which is by API client ID.
+	// clientLimiter, which is by API client ID. The web UI and the API share the
+	// password limiters, so that using both does not give more guesses.
 	signInLimiter         *rateLimiter
 	unknownSignIns        *rateLimiter
 	passwordChangeLimiter *rateLimiter
@@ -46,9 +47,9 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 		build:            buildViewFor(currentBuildIdentity()),
 		apiOrigins:       apiOrigins,
 
-		signInLimiter:         newRateLimiter(apiPasswordAttempts, apiPasswordWindow),
-		unknownSignIns:        newRateLimiter(apiPasswordAttempts, apiPasswordWindow),
-		passwordChangeLimiter: newRateLimiter(apiPasswordAttempts, apiPasswordWindow),
+		signInLimiter:         newRateLimiter(passwordAttempts, passwordWindow),
+		unknownSignIns:        newRateLimiter(passwordAttempts, passwordWindow),
+		passwordChangeLimiter: newRateLimiter(passwordAttempts, passwordWindow),
 		doorLimiter:           newRateLimiter(apiDoorOpenAttempts, apiDoorOpenWindow),
 		clientLimiter:         newRateLimiter(apiClientDoorOpens, apiDoorOpenWindow),
 	}
@@ -157,7 +158,7 @@ func (s *server) handleHome(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	s.render(w, "home", map[string]any{
+	s.render(w, http.StatusOK, "home", map[string]any{
 		"IsAdmin":     u.Admin,
 		"Account":     accountViewForUser(u),
 		"CanOpenDoor": canOpenDoor,
@@ -179,7 +180,7 @@ func (s *server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	s.render(w, "admin", map[string]any{
+	s.render(w, http.StatusOK, "admin", map[string]any{
 		"IsAdmin":     u.Admin,
 		"CanOpenDoor": s.canOpenDoorForPage(u),
 		"Users":       users,
@@ -196,10 +197,10 @@ func (s *server) canOpenDoorForPage(user *User) bool {
 	return allowed
 }
 
-func (s *server) render(w http.ResponseWriter, name string, data map[string]any) {
+func (s *server) render(w http.ResponseWriter, status int, name string, data map[string]any) {
 	data["Build"] = s.build
 	data["Advanced"] = s.advanced
-	if err := s.tmpl.Page(w, name, data); err != nil {
+	if err := s.tmpl.Page(w, status, name, data); err != nil {
 		s.logger.Error("render page", "page", name, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 	}
