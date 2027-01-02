@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
 )
@@ -101,7 +102,7 @@ func hashAPISecret(secret string) string {
 
 func normalizeCredentialName(name string) (string, error) {
 	name = strings.TrimSpace(name)
-	if name == "" || len(name) > maxCredentialName {
+	if name == "" || utf8.RuneCountInString(name) > maxCredentialName {
 		return "", ErrInvalidCredentialName
 	}
 	return name, nil

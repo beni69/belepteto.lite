@@ -268,6 +268,16 @@ func TestAPISignInAndTokens(t *testing.T) {
 	f.fail(t, "POST", "/auth/token", "", object{"email": strings.Repeat("x", maxAPIBodyBytes)}, 413, "request_too_large")
 }
 
+func TestCredentialNameLimitCountsCharacters(t *testing.T) {
+	name := strings.Repeat("ő", maxCredentialName)
+	if got, err := normalizeCredentialName(" " + name + " "); err != nil || got != name {
+		t.Errorf("name of %d characters = %q, %v", maxCredentialName, got, err)
+	}
+	if _, err := normalizeCredentialName(name + "ő"); !errors.Is(err, ErrInvalidCredentialName) {
+		t.Errorf("longer name = %v, want ErrInvalidCredentialName", err)
+	}
+}
+
 func TestAPIPasswordAttemptsAreLimited(t *testing.T) {
 	f := newAPIFixture(t, true)
 	wrong := object{"email": "user@example.com", "password": "wrong"}
