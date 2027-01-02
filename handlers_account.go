@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -40,6 +41,13 @@ func (s *server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A stolen session must not allow guessing the password without a limit.
+	key := userLimitKey(u.ID)
+	if wait, ok := s.passwordChangeLimiter.take(key, time.Now()); !ok {
+		s.renderAccountResult(w, "Too many attempts. "+tryAgainIn(wait), false)
+		return
+	}
+
 	if err := s.changePassword(u, currentPassword, newPassword, credential{sessionID: sessionID(r)}); err != nil {
 		switch {
 		case errors.Is(err, ErrWrongPassword):
@@ -55,6 +63,7 @@ func (s *server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.passwordChangeLimiter.reset(key)
 	w.Header().Set("HX-Trigger", "api-tokens-changed")
 	s.renderAccountResult(w, "Password changed. Your other sessions have been signed out and your API tokens revoked.", true)
 }

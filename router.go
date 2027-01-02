@@ -24,7 +24,8 @@ type server struct {
 	apiOrigins       []string
 
 	// By user ID, except for unknownSignIns, which is by hashed email, and
-	// clientLimiter, which is by API client ID.
+	// clientLimiter, which is by API client ID. The web UI and the API share the
+	// password limiters, so that using both does not give more guesses.
 	signInLimiter         *rateLimiter
 	unknownSignIns        *rateLimiter
 	passwordChangeLimiter *rateLimiter
@@ -46,9 +47,9 @@ func newRouter(logger *slog.Logger, tmpl *Templates, store *Store, access *Acces
 		build:            buildViewFor(currentBuildIdentity()),
 		apiOrigins:       apiOrigins,
 
-		signInLimiter:         newRateLimiter(apiPasswordAttempts, apiPasswordWindow),
-		unknownSignIns:        newRateLimiter(apiPasswordAttempts, apiPasswordWindow),
-		passwordChangeLimiter: newRateLimiter(apiPasswordAttempts, apiPasswordWindow),
+		signInLimiter:         newRateLimiter(passwordAttempts, passwordWindow),
+		unknownSignIns:        newRateLimiter(passwordAttempts, passwordWindow),
+		passwordChangeLimiter: newRateLimiter(passwordAttempts, passwordWindow),
 		doorLimiter:           newRateLimiter(apiDoorOpenAttempts, apiDoorOpenWindow),
 		clientLimiter:         newRateLimiter(apiClientDoorOpens, apiDoorOpenWindow),
 	}

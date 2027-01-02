@@ -285,18 +285,18 @@ func TestAPIPasswordAttemptsAreLimited(t *testing.T) {
 	f := newAPIFixture(t, true)
 	wrong := object{"email": "user@example.com", "password": "wrong"}
 	right := object{"email": "user@example.com", "password": "user-pw"}
-	for range apiPasswordAttempts - 1 {
+	for range passwordAttempts - 1 {
 		f.fail(t, "POST", "/auth/token", "", wrong, 401, "invalid_credentials")
 	}
 	f.call(t, "POST", "/auth/token", "", right, 201) // success starts over
 
 	// Incomplete password changes are not guesses.
-	for range apiPasswordAttempts {
+	for range passwordAttempts {
 		f.fail(t, "PUT", "/me/password", f.userToken, object{"current_password": "", "new_password": "x"}, 400, "invalid_request")
 		f.fail(t, "PUT", "/me/password", f.userToken, object{"current_password": "user-pw"}, 400, "invalid_request")
 	}
 
-	for range apiPasswordAttempts {
+	for range passwordAttempts {
 		f.fail(t, "POST", "/auth/token", "", wrong, 401, "invalid_credentials")
 	}
 	resp, _ := f.request(t, "POST", "/auth/token", "", right)
@@ -308,18 +308,18 @@ func TestAPIPasswordAttemptsAreLimited(t *testing.T) {
 	f.call(t, "POST", "/auth/token", "", object{"email": "admin@example.com", "password": "admin-pw"}, 201)
 
 	// An email without an account is limited too, which hides that it has none.
-	for range apiPasswordAttempts {
+	for range passwordAttempts {
 		f.fail(t, "POST", "/auth/token", "", object{"email": "nobody@example.com", "password": "x"}, 401, "invalid_credentials")
 	}
 	f.fail(t, "POST", "/auth/token", "", object{"email": "nobody@example.com", "password": "x"}, 429, "rate_limited")
 
 	// Password changes are limited as well, but failed sign-ins do not block them.
 	guess := object{"current_password": "wrong", "new_password": "x"}
-	for range apiPasswordAttempts - 1 {
+	for range passwordAttempts - 1 {
 		f.fail(t, "PUT", "/me/password", f.userToken, guess, 403, "wrong_password")
 	}
 	f.call(t, "PUT", "/me/password", f.userToken, object{"current_password": "user-pw", "new_password": "user-pw"}, 204)
-	for range apiPasswordAttempts {
+	for range passwordAttempts {
 		f.fail(t, "PUT", "/me/password", f.userToken, guess, 403, "wrong_password")
 	}
 	f.fail(t, "PUT", "/me/password", f.userToken, object{"current_password": "user-pw", "new_password": "x"}, 429, "rate_limited")

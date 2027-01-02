@@ -5,7 +5,6 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -31,8 +30,6 @@ const (
 	defaultAPIPageSize    = 20
 	maxAPIPageSize        = 100
 	maxAPIPage            = 1_000_000
-	apiPasswordAttempts   = 10
-	apiPasswordWindow     = 15 * time.Minute
 	apiDoorOpenAttempts   = 10
 	apiDoorOpenWindow     = time.Minute
 	apiClientDoorOpens    = 60 // per API client in the same window
@@ -401,7 +398,7 @@ func writeInvalidRequest(w http.ResponseWriter, message string) {
 func limitAPI(w http.ResponseWriter, limiter *rateLimiter, key string) bool {
 	wait, ok := limiter.take(key, time.Now())
 	if !ok {
-		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+		setRetryAfter(w, wait)
 		writeAPIError(w, http.StatusTooManyRequests, "rate_limited", "too many attempts; try again later")
 	}
 	return ok

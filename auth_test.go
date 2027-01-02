@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 // authTestServer returns a running server plus its store so tests can seed users.
@@ -207,5 +208,75 @@ func TestLogout(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Errorf("after logout: status = %d, want 303", resp.StatusCode)
+	}
+}
+
+// postLogin returns the response to a login and its body.
+func postLogin(t *testing.T, srv *httptest.Server, email, password string) (*http.Response, string) {
+	t.Helper()
+	resp, err := noRedirectClient().PostForm(srv.URL+"/login", url.Values{
+		"email":    {email},
+		"password": {password},
+	})
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp, string(body)
+}
+
+func TestLoginAttemptsAreLimited(t *testing.T) {
+	f := newAPIFixture(t, true)
+	attempt := func(email, password string, want int) {
+		t.Helper()
+		if resp, _ := postLogin(t, f.srv, email, password); resp.StatusCode != want {
+			t.Fatalf("login as %q = %d, want %d", email, resp.StatusCode, want)
+		}
+	}
+
+	session := login(t, f.srv, "user@example.com", "user-pw")
+	for range passwordAttempts - 1 {
+		attempt("user@example.com", "wrong", http.StatusUnauthorized)
+	}
+	attempt("user@example.com", "user-pw", http.StatusSeeOther) // success starts over
+
+	for range passwordAttempts {
+		attempt("user@example.com", "wrong", http.StatusUnauthorized)
+	}
+	resp, body := postLogin(t, f.srv, "user@example.com", "user-pw")
+	if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") == "" {
+		t.Errorf("login over the limit = %d, Retry-After %q", resp.StatusCode, resp.Header.Get("Retry-After"))
+	}
+	if len(resp.Cookies()) > 0 {
+		t.Error("login over the limit sets a cookie")
+	}
+	if !strings.Contains(body, "Too many login attempts. Try again in 15 minutes.") || !strings.Contains(body, `action="/login"`) {
+		t.Errorf("login over the limit does not show the form with the reason, got: %s", body)
+	}
+	attempt(" USER@example.com", "user-pw", http.StatusTooManyRequests)
+
+	// The API shares the count. Sessions and other accounts are not affected.
+	f.fail(t, "POST", "/auth/token", "", object{"email": "user@example.com", "password": "user-pw"}, 429, "rate_limited")
+	assertSession(t, f.srv, session, "existing session", true)
+	attempt("admin@example.com", "admin-pw", http.StatusSeeOther)
+
+	// An email without an account is limited too, which hides that it has none.
+	for range passwordAttempts {
+		attempt("nobody@example.com", "x", http.StatusUnauthorized)
+	}
+	attempt("nobody@example.com", "x", http.StatusTooManyRequests)
+}
+
+func TestTryAgainIn(t *testing.T) {
+	for wait, want := range map[time.Duration]string{
+		time.Second:      "Try again in 1 minute.",
+		time.Minute:      "Try again in 1 minute.",
+		61 * time.Second: "Try again in 2 minutes.",
+		15 * time.Minute: "Try again in 15 minutes.",
+	} {
+		if got := tryAgainIn(wait); got != want {
+			t.Errorf("tryAgainIn(%v) = %q, want %q", wait, got, want)
+		}
 	}
 }

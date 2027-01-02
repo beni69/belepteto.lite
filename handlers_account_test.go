@@ -215,3 +215,32 @@ func TestSetUserPasswordUnknownUser(t *testing.T) {
 		t.Errorf("error = %v, want ErrNotFound", err)
 	}
 }
+
+func TestPasswordChangeAttemptsAreLimited(t *testing.T) {
+	f := newAPIFixture(t, true)
+	client := login(t, f.srv, "user@example.com", "user-pw")
+	change := func(form url.Values, want string) {
+		t.Helper()
+		if body := postAccount(t, f.srv, client, "/htmx/account/password", form); !strings.Contains(body, want) {
+			t.Fatalf("password change: want %q, got: %s", want, body)
+		}
+	}
+
+	for range passwordAttempts - 1 {
+		change(passwordForm("wrong", "new-pw"), "Current password is incorrect.")
+	}
+	change(passwordForm("user-pw", "user-pw"), "Password changed.") // success starts over
+
+	// Incomplete forms are not guesses.
+	for range passwordAttempts {
+		change(passwordForm("", "new-pw"), "All password fields are required.")
+	}
+	for range passwordAttempts {
+		change(passwordForm("wrong", "new-pw"), "Current password is incorrect.")
+	}
+	change(passwordForm("user-pw", "new-pw"), "Too many attempts. Try again in 15 minutes.")
+
+	// The API shares the count, and signing in is counted apart.
+	f.fail(t, "PUT", "/me/password", f.newToken(t, f.user), object{"current_password": "user-pw", "new_password": "x"}, 429, "rate_limited")
+	assertSession(t, f.srv, login(t, f.srv, "user@example.com", "user-pw"), "new login", true)
+}

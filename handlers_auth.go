@@ -1,6 +1,9 @@
 package main
 
-import "net/http"
+import (
+	"net/http"
+	"time"
+)
 
 func (s *server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	// Already logged in? Skip the form.
@@ -8,27 +11,38 @@ func (s *server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	data := map[string]any{"SSOEnabled": s.sso != nil}
-	if s.sso != nil {
-		data["SSOButtonText"] = s.sso.buttonText
-	}
+	message := ""
 	if r.URL.Query().Get("error") == "sso" {
-		data["Error"] = "SSO sign-in failed. Please try again or use your password."
+		message = "SSO sign-in failed. Please try again or use your password."
 	}
-	s.render(w, "login", data)
+	s.renderLogin(w, http.StatusOK, message)
+}
+
+// renderLogin shows the login form, with an error unless message is empty.
+func (s *server) renderLogin(w http.ResponseWriter, status int, message string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	s.render(w, "login", map[string]any{
+		"Error":         message,
+		"SSOEnabled":    s.sso != nil,
+		"SSOButtonText": ssoButtonText(s.sso),
+	})
 }
 
 func (s *server) handleLoginSubmit(w http.ResponseWriter, r *http.Request) {
-	u, err := s.authenticatePassword(r.FormValue("email"), r.FormValue("password"))
-	if err != nil {
-		w.WriteHeader(http.StatusUnauthorized)
-		s.render(w, "login", map[string]any{
-			"Error":         "Invalid email or password.",
-			"SSOEnabled":    s.sso != nil,
-			"SSOButtonText": ssoButtonText(s.sso),
-		})
+	email := r.FormValue("email")
+	limiter, key := s.signInLimit(email)
+	if wait, ok := limiter.take(key, time.Now()); !ok {
+		setRetryAfter(w, wait)
+		s.renderLogin(w, http.StatusTooManyRequests, "Too many login attempts. "+tryAgainIn(wait))
 		return
 	}
+	u, err := s.authenticatePassword(email, r.FormValue("password"))
+	if err != nil {
+		s.renderLogin(w, http.StatusUnauthorized, "Invalid email or password.")
+		return
+	}
+	limiter.reset(key)
 
 	if err := s.startSession(w, r, u.ID); err != nil {
 		s.logger.Error("start session", "err", err)

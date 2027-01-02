@@ -174,6 +174,8 @@ a misspelled filter cannot silently return more than you asked for.
   from sign-ins.
 - Opening the door: 10 requests per person in a minute, and 60 per API client.
 
+Failed sign-ins and password changes in the web UI count toward the same limits.
+
 A `429` response has a `Retry-After` header with the seconds to wait. The counters
 are in memory and start again when the server restarts.
 
