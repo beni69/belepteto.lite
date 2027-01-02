@@ -427,8 +427,8 @@ func TestPairingHappyPath(t *testing.T) {
 	f.sendCardRead(t, `{"cards":[{"cardID":"aa:bb:cc:dd:ee:ff:00:00"}],"id":55,"timestamp":0}`)
 
 	// Controller is told to ignore (not open/deny).
-	if got := waitFor(t, f.door); got != "ignore 55" {
-		t.Fatalf("doorControl = %q, want %q", got, "ignore 55")
+	if got := waitFor(t, f.door); got != DoorIgnore {
+		t.Fatalf("doorControl = %q, want %q", got, DoorIgnore)
 	}
 	// Color is turned back off.
 	if got := waitFor(t, f.cmd); got != CmdAlternativeColorOff {
@@ -445,6 +445,33 @@ func TestPairingHappyPath(t *testing.T) {
 	}
 	if cards[0].Label != "" {
 		t.Errorf("paired card should have empty label, got %q", cards[0].Label)
+	}
+}
+
+// As with access decisions, a slow disk must not delay the answer.
+func TestPairingAnswerIsSentBeforeSavingCard(t *testing.T) {
+	f := newAccessFixture(t)
+	u := seedUser(t, f.store, "u@example.com", "pw", false)
+
+	// This runs while the answer is being published.
+	cardsBefore := -1
+	if err := f.broker.Subscribe(f.topics.DoorControl(), func(string, []byte) {
+		cards, _ := f.store.CardsByUser(u.ID)
+		cardsBefore = len(cards)
+	}); err != nil {
+		t.Fatalf("subscribe door: %v", err)
+	}
+
+	f.access.StartPairing(u.ID)
+	f.sendCardRead(t, `{"cards":[{"cardID":"aa:bb:cc:04"}],"id":1,"timestamp":0}`)
+	if got := waitFor(t, f.door); got != DoorIgnore {
+		t.Fatalf("doorControl = %q, want %q", got, DoorIgnore)
+	}
+	if cardsBefore != 0 {
+		t.Errorf("%d cards saved before the answer, want 0", cardsBefore)
+	}
+	if cards, err := f.store.CardsByUser(u.ID); err != nil || len(cards) != 1 {
+		t.Errorf("cards after pairing = %+v, %v; want one", cards, err)
 	}
 }
 
@@ -497,8 +524,8 @@ func TestPairingDuplicateCard(t *testing.T) {
 	// Swipe the already-registered card with different casing, but the same
 	// colon-separated formatting.
 	f.sendCardRead(t, `{"cards":[{"cardID":"AA:BB:CC:DD"}],"id":8,"timestamp":0}`)
-	if got := waitFor(t, f.door); got != "ignore 8" {
-		t.Fatalf("doorControl = %q, want %q", got, "ignore 8")
+	if got := waitFor(t, f.door); got != DoorIgnore {
+		t.Fatalf("doorControl = %q, want %q", got, DoorIgnore)
 	}
 	waitFor(t, f.cmd) // alternativeColorOff
 
@@ -541,8 +568,8 @@ func TestPairingFollowsCardPolicy(t *testing.T) {
 	blocked.Users.Pair = false
 	setCardPolicy(t, f.store, blocked)
 	f.sendCardRead(t, `{"cards":[{"cardID":"aa:bb:cc:01"}],"id":1,"timestamp":0}`)
-	if got := waitFor(t, f.door); got != "ignore 1" {
-		t.Fatalf("doorControl = %q, want %q", got, "ignore 1")
+	if got := waitFor(t, f.door); got != DoorIgnore {
+		t.Fatalf("doorControl = %q, want %q", got, DoorIgnore)
 	}
 	waitFor(t, f.cmd) // alternativeColorOff
 	if st := f.access.PairingStatusFor(u.ID); st.State != PairingDenied {

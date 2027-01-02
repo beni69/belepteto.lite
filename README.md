@@ -124,9 +124,10 @@ protocol:
   reports them once the server is available again.
 - **Subscribes** to `controller/{id}/heartbeat`, `doorState`, `doorCurrent`, and
   `syslog` — used only for the [metrics](#metrics).
-- **Publishes** to `controller/{id}/doorControl` — plaintext `open <id>`,
-  `deny <id>`, or `ignore <id>` for card reads (echoing the cardRead id), plus
-  plain `open` for authorized remote opens from the signed-in web UI.
+- **Publishes** to `controller/{id}/doorControl` — plaintext `open <id>` or
+  `deny <id>` for card reads (echoing the cardRead id), plain `ignore` for card
+  reads while pairing, and plain `open` for authorized remote opens from the
+  signed-in web UI.
 - **Publishes** to `controller/{id}/command` — `alternativeColorOn` /
   `alternativeColorOff` to signal pairing mode on the reader.
 - **Publishes** to `controller/{id}/dbControl` — `get`, `add <uid>`, and

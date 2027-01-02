@@ -413,13 +413,13 @@ func (a *AccessService) handlePairingRead(session pairingSession, msg CardReadMs
 	uid := msg.Cards[0].CardID
 
 	// Tell the controller to do nothing with this read (no open, no deny, no
-	// localDB lookup) — the user is assigning a card, not entering.
-	defer func() {
-		if err := a.broker.PublishString(a.topics.DoorControl(), DoorControlWithID(DoorIgnore, msg.ID), QoSExactlyOnce); err != nil {
-			a.logger.Error("publish ignore", "err", err)
-		}
-		a.endPairing()
-	}()
+	// localDB lookup) — the user is assigning a card, not entering. Unlike open
+	// and deny, ignore does not take the cardRead ID. Like them, it must not wait
+	// for a database write.
+	if err := a.broker.PublishString(a.topics.DoorControl(), DoorIgnore, QoSExactlyOnce); err != nil {
+		a.logger.Error("publish ignore", "err", err)
+	}
+	defer a.endPairing()
 
 	if err := a.store.PairCard(userID, uid, session.byAdmin); err != nil {
 		a.setResult(userID, a.pairingFailure(err))
