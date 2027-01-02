@@ -299,12 +299,15 @@ func (a *AccessService) onCardRead(_ string, payload []byte) {
 	}
 }
 
-// handleAccessRead runs the open/deny decision and logs the read.
+// handleAccessRead runs the open/deny decision and then logs the read. The answer
+// must not wait for a database write: if it is late, the controller decides from
+// its localDB, which does not have people with time-limited access.
 func (a *AccessService) handleAccessRead(msg CardReadMsg, receivedAt time.Time) {
 	received := receivedAt.UTC()
 	anyMatch := false
 	var matchedUser *User
 	var matchedCardUID string
+	reads := make([]CardRead, 0, len(msg.Cards))
 
 	for _, sc := range msg.Cards {
 		card, user, err := a.store.CardOwner(sc.CardID)
@@ -330,14 +333,12 @@ func (a *AccessService) handleAccessRead(msg CardReadMsg, receivedAt time.Time) 
 			a.logger.Error("look up card owner", "err", err)
 		}
 
-		if logErr := a.store.CreateCardRead(&CardRead{
+		reads = append(reads, CardRead{
 			CardUID:   sc.CardID,
 			UserID:    uid,
 			Accepted:  accepted,
 			CreatedAt: received,
-		}); logErr != nil {
-			a.logger.Error("log cardRead", "err", logErr)
-		}
+		})
 	}
 
 	if anyMatch {
@@ -348,6 +349,7 @@ func (a *AccessService) handleAccessRead(msg CardReadMsg, receivedAt time.Time) 
 			a.metrics.CardReadAnswered(time.Since(receivedAt))
 		}
 		a.metrics.AccessEvent(SourceServer, true)
+		a.logCardReads(reads)
 		// Record the entry (the door opening) for the matched user.
 		if matchedUser != nil {
 			if err := a.store.CreateEntry(&Entry{
@@ -368,7 +370,16 @@ func (a *AccessService) handleAccessRead(msg CardReadMsg, receivedAt time.Time) 
 		a.metrics.CardReadAnswered(time.Since(receivedAt))
 	}
 	a.metrics.AccessEvent(SourceServer, false)
+	a.logCardReads(reads)
 	a.logger.Info("access denied", "readID", msg.ID)
+}
+
+func (a *AccessService) logCardReads(reads []CardRead) {
+	for i := range reads {
+		if err := a.store.CreateCardRead(&reads[i]); err != nil {
+			a.logger.Error("log cardRead", "err", err)
+		}
+	}
 }
 
 // onEntry queues an event that the controller already handled without the
